@@ -1,6 +1,10 @@
 using BasisBank.Orders.Api.Data;
+using BasisBank.Orders.Api.Interfaces;
+using BasisBank.Orders.Api.Services;
+using BasisBank.SharedLib.Api.Filters;
 using BasisBank.SharedLib.Middlewares; // შემოგვაქვს საერთო მიდლვეარები
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -94,7 +98,26 @@ builder.Services.AddAuthorization(options => {
     );
 });
 
-builder.Services.AddControllers();
+builder.Services.AddScoped<IOrdersService, OrdersService>();
+
+// --- 4. Controllers & API Behavior ---
+builder.Services.AddControllers(options => {
+    options.Filters.Add<ApiExceptionFilter>();
+})
+.AddJsonOptions(options => {
+    options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+})
+.ConfigureApiBehaviorOptions(options => {
+    options.InvalidModelStateResponseFactory = context => {
+        return new BadRequestObjectResult(new {
+            Result = (object?)null,
+            ErrorCode = 400,
+            Message = "BadRequest"
+        });
+    };
+});
+
+builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c => {
     c.SwaggerDoc("v1", new OpenApiInfo { Title = "Orders API", Version = "v1" });

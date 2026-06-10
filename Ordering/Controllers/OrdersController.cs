@@ -2,6 +2,9 @@
 using BasisBank.Orders.Api.DTOs.Requests;
 using BasisBank.Orders.Api.DTOs.Responses;
 using BasisBank.Orders.Api.Entities;
+using BasisBank.Orders.Api.Interfaces;
+using BasisBank.SharedLib.DTOs;
+using BasisBank.SharedLib.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -13,13 +16,15 @@ namespace BasisBank.Orders.Api.Controllers {
     [Authorize] // require authenticated user by default
     public class OrdersController : ControllerBase {
 
+        private readonly IOrdersService _ordersService;
         private readonly OrdersDbContext _context;
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly ILogger<OrdersController> _logger;
 
-        public OrdersController(OrdersDbContext context, IHttpClientFactory httpClientFactory, ILogger<OrdersController> logger) {
+        public OrdersController(OrdersDbContext context, IHttpClientFactory httpClientFactory, IOrdersService ordersService, ILogger<OrdersController> logger) {
             _context = context;
             _httpClientFactory = httpClientFactory;
+            _ordersService = ordersService; // 👈 აი ეს აკლდა!
             _logger = logger;
         }
 
@@ -62,11 +67,20 @@ namespace BasisBank.Orders.Api.Controllers {
 
             var client = _httpClientFactory.CreateClient("ProductService");
 
-            // 1. ვამზადებთ ბალკ შემოწმებას (ID + რაოდენობა)
+            // 🛠️ ვამზადებთ ბალკ შემოწმებას (ID + რაოდენობა)
             var checkRequest = request.Items.Select(i => new {
                 i.ProductId,
                 i.Quantity
             }).ToList();
+
+
+            // 🛠️ ამოვიღებთ შემოსული რექვესთიდან ტოკენს (Bearer eyJhbG...)
+            var currentToken = Request.Headers["Authorization"].ToString();
+
+            // 🛠️ თუ ტოკენი არსებობს, ავტომატურად ვაყოლებთ Product API-სთან რექვესთს
+            if (!string.IsNullOrEmpty(currentToken)) {
+                client.DefaultRequestHeaders.Add("Authorization", currentToken);
+            }
 
             var response = await client.PostAsJsonAsync("products/check-stock-bulk", checkRequest);
 
@@ -119,18 +133,16 @@ namespace BasisBank.Orders.Api.Controllers {
                     return BadRequest("მარაგის განახლებისას მოხდა შეცდომა.");
                 }
             }
+            //  ვინახავთ შეკვეთას ჩვენს ბაზაში
             try {
                 _context.Orders.Add(newOrder);
                 await _context.SaveChangesAsync();
             }
             catch (Exception ex) {
-                _logger.LogError(ex, "შეკვეთის ბაზაში შენახვა ჩავარდა! ვიწყებთ მარაგების სრულ Rollback-ს.");
+                _logger.LogError(ex, "შეკვეთის ბაზაში შენახვა ჩავარდა! ვიწყვევთ მარაგების სრულ Rollback-ს.");
                 await RollbackStockAsync(newOrder.Items.ToList(), client); // სრული Rollback
                 return StatusCode(500, "შეკვეთის გაფორმებისას მოხდა შიდა შეცდომა, მარაგები შენარჩუნებულია.");
             }
-            // 5. ვინახავთ შეკვეთას ჩვენს ბაზაში
-            _context.Orders.Add(newOrder);
-            await _context.SaveChangesAsync();
 
             // 6. ვაბრუნებთ შექმნილ რესურსს
             return CreatedAtAction(
@@ -143,9 +155,15 @@ namespace BasisBank.Orders.Api.Controllers {
         [HttpGet("{id}")]
         [Authorize(Roles = "User,Admin")]
         public async Task<ActionResult<OrderDetailedResponse>> GetOrderById(int id) {
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userIdClaim)) {
+                return Unauthorized("მომხმარებლის იდენტიფიკაცია ვერ მოხერხდა.");
+            }
+            int customerId = int.Parse(userIdClaim);
+
             var order = await _context.Orders
                 .Include(o => o.Items)
-                .FirstOrDefaultAsync(o => o.Id == id);
+                .FirstOrDefaultAsync(o => o.Id == id && o.CustomerId == customerId);
 
             if (order == null)
                 return NotFound($"შეკვეთა ID-ით {id} ვერ მოიძებნა.");
@@ -157,30 +175,33 @@ namespace BasisBank.Orders.Api.Controllers {
         [HttpPost("{id}/cancel")]
         [Authorize(Policy = "MfaRequired", Roles = "User")]
         public async Task<IActionResult> CancelOrder(int id) {
+
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userIdClaim)) {
+                return Unauthorized("მომხმარებლის იდენტიფიკაცია ვერ მოხერხდა.");
+            }
+            int customerId = int.Parse(userIdClaim);
             var order = await _context.Orders
                 .Include(o => o.Items)
-                .FirstOrDefaultAsync(o => o.Id == id);
+                .FirstOrDefaultAsync(o => o.Id == id && o.CustomerId == customerId);
 
-            return order switch {
-                null => NotFound("შეკვეთა ვერ მოიძებნა."),
-                { Status: OrderStatus.Cancelled } => BadRequest("შეკვეთა უკვე გაუქმებულია."),
-                { Status: OrderStatus.Rejected } => BadRequest("შეკვეთა უკვე უარყოფილია, გაუქმება შეუძლებელია"),
-                { Status: OrderStatus.Confirmed } => BadRequest("შეკვეთა უკვე დადასტურებულია.გაუქმება შეუძლებელია"),
-                { Status: not OrderStatus.Pending } => BadRequest("გაუქმება შესაძლებელია მხოლოდ Pending სტატუსის შემთხვევაში."),
-                _ => await ExecuteCancel(order)
+            if (order == null)
+                return NotFound("შეკვეთა ვერ მოიძებნა.");
+
+            if (order.CustomerId != customerId && !User.IsInRole("Admin")) {
+                return Forbid();
+            }
+
+            var result = order switch {
+                { Status: OrderStatus.Cancelled } => throw new ApiException(ApiErrorCode.BadRequest, "Order already canceled", 400),
+                { Status: OrderStatus.Rejected } => throw new ApiException(ApiErrorCode.BadRequest, "Order already rejected, cancellation not possible", 400),
+                { Status: OrderStatus.Confirmed } => throw new ApiException(ApiErrorCode.BadRequest, "Order already confirmed, cancellation not possible", 400),
+                { Status: not OrderStatus.Pending } => throw new ApiException(ApiErrorCode.BadRequest, "Cancellation is only possible in case of Pending status", 400),
+                _ => await _ordersService.CancelAsync(order)
             };
+            return Ok(new ApiResponse<string>(result));
         }
 
-        private async Task<IActionResult> ExecuteCancel(Order order) {
-            var stockRestored = await RestoreStockAsync(order);
-            if (!stockRestored)
-                return StatusCode(500, "მარაგის აღდგენისას მოხდა შეცდომა.");
-
-            order.Status = OrderStatus.Cancelled;
-            await _context.SaveChangesAsync();
-
-            return Ok("შეკვეთა წარმატებით გაუქმდა.");
-        }
         private async Task RollbackStockAsync(List<OrderItem> items, HttpClient client) {
             foreach (var item in items) {
                 try {
@@ -194,7 +215,13 @@ namespace BasisBank.Orders.Api.Controllers {
         private async Task<bool> RestoreStockAsync(Order order) {
             // სახელი უნდა იყოს ზუსტად ისეთივე, როგორიც CreateOrder-შია!
             var client = _httpClientFactory.CreateClient("ProductService");
+            // 🛠️ ამოვიღებთ შემოსული რექვესთიდან ტოკენს (Bearer eyJhbG...)
+            var currentToken = Request.Headers["Authorization"].ToString();
 
+            // 🛠️ თუ ტოკენი არსებობს, ავტომატურად ვაყოლებთ Product API-სთან რექვესთს
+            if (!string.IsNullOrEmpty(currentToken)) {
+                client.DefaultRequestHeaders.Add("Authorization", currentToken);
+            }
             foreach (var item in order.Items) {
                 // ლოგიკა იგივე რჩება
                 var response = await client.PutAsync($"products/{item.ProductId}/increase-stock?quantity={item.Quantity}", null);
