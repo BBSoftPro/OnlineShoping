@@ -1,13 +1,10 @@
-﻿using Azure.Core;
-using BasisBank.Orders.Api.Data;
+﻿using BasisBank.Orders.Api.Data;
 using BasisBank.Orders.Api.Entities;
 using BasisBank.Orders.Api.Interfaces;
 using BasisBank.SharedLib.Exceptions;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace BasisBank.Orders.Api.Services {
-    public class OrdersService: IOrdersService {
+    public class OrdersService : IOrdersService {
 
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IHttpContextAccessor _httpContextAccessor;
@@ -21,7 +18,7 @@ namespace BasisBank.Orders.Api.Services {
             _logger = logger;
         }
         public async Task<string> CancelAsync(Order order) {
-            var stockRestored = await RestoreStockAsync1(order);
+            var stockRestored = await RestoreStockAsync(order);
             if (!stockRestored)
                 throw new ApiException(ApiErrorCode.InternalServerError, "დაფიქსირდა შეცდომა.", 500);
 
@@ -31,17 +28,13 @@ namespace BasisBank.Orders.Api.Services {
             return "Success";
         }
 
-         private async Task<bool> RestoreStockAsync1(Order order) {
-            // სახელი უნდა იყოს ზუსტად ისეთივე, როგორიც CreateOrder-შია!
+        public async Task<bool> RestoreStockAsync(Order order) {
             var client = _httpClientFactory.CreateClient("ProductService");
-            // 🛠️ ამოვიღებთ შემოსული რექვესთიდან ტოკენს (Bearer eyJhbG...)
             var currentToken = _httpContextAccessor.HttpContext?.Request.Headers["Authorization"].ToString();
-            // 🛠️ თუ ტოკენი არსებობს, ავტომატურად ვაყოლებთ Product API-სთან რექვესთს
             if (!string.IsNullOrEmpty(currentToken)) {
                 client.DefaultRequestHeaders.Add("Authorization", currentToken);
             }
             foreach (var item in order.Items) {
-                // ლოგიკა იგივე რჩება
                 var response = await client.PutAsync($"products/{item.ProductId}/increase-stock?quantity={item.Quantity}", null);
 
                 if (!response.IsSuccessStatusCode) {
@@ -50,6 +43,40 @@ namespace BasisBank.Orders.Api.Services {
                 }
             }
             return true;
+        }
+
+        public async Task<bool> DecreaseStockAsync(Order order) {
+            var client = _httpClientFactory.CreateClient("ProductService");
+            var currentToken = _httpContextAccessor.HttpContext?.Request.Headers["Authorization"].ToString();
+
+            if (!string.IsNullOrEmpty(currentToken)) {
+                client.DefaultRequestHeaders.Add("Authorization", currentToken);
+            }
+
+            var decreasedItems = new List<OrderItem>();
+
+            foreach (var item in order.Items) {
+                var response = await client.PutAsync($"products/{item.ProductId}/decrease-stock?quantity={item.Quantity}", null);
+
+                if (!response.IsSuccessStatusCode) {
+                    _logger.LogError($"მარაგის შემცირება ვერ მოხერხდა პროდუქტზე: {item.ProductId}");
+                    // თუ რომელიმე პროდუქტზე გაფუჭდა, აქამდე რაც შევამცირეთ, იმათ უკან ვყრით (Rollback)
+                    await RollbackStockAsync(decreasedItems, client);
+                    return false;
+                }
+                decreasedItems.Add(item);
+            }
+            return true;
+        }
+        public async Task RollbackStockAsync(List<OrderItem> items, HttpClient client) {
+            foreach (var item in items) {
+                try {
+                    await client.PutAsync($"products/{item.ProductId}/increase-stock?quantity={item.Quantity}", null);
+                }
+                catch (Exception ex) {
+                    _logger.LogCritical(ex, $"კრიტიკული შეცდომა: Rollback-ის დროს ვეღარ მოხერხდა პროდუქტის მარაგის აღდგენა: {item.ProductId}");
+                }
+            }
         }
     }
 }

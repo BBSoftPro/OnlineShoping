@@ -157,7 +157,7 @@ namespace BasisBank.ProductCatalog.Api.Controllers {
 
         // Increase stock: allow User (Orders service) to restore on cancel
         [HttpPut("{id}/increase-stock")]
-        [Authorize(Roles = "User")]
+        [Authorize(Roles = "User,Admin")]
         public async Task<IActionResult> IncreaseStock(
             int id,
             [FromQuery] int quantity
@@ -196,7 +196,7 @@ namespace BasisBank.ProductCatalog.Api.Controllers {
 
         // Decrease stock: called by Orders on create-order (User)
         [HttpPut("{id}/decrease-stock")]
-        [Authorize(Roles = "User")]
+        [Authorize(Roles = "User,Admin")]
         public async Task<IActionResult> DecreaseStock(int id, [FromQuery] int quantity) {
             if (quantity <= 0) {
                 return BadRequest("რაოდენობა უნდა იყოს 0-ზე მეტი.");
