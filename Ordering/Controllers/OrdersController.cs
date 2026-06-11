@@ -8,6 +8,7 @@ using BasisBank.SharedLib.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 using System.Security.Claims;
 
 namespace BasisBank.Orders.Api.Controllers {
@@ -24,80 +25,100 @@ namespace BasisBank.Orders.Api.Controllers {
         public OrdersController(OrdersDbContext context, IHttpClientFactory httpClientFactory, IOrdersService ordersService, ILogger<OrdersController> logger) {
             _context = context;
             _httpClientFactory = httpClientFactory;
-            _ordersService = ordersService; // 👈 აი ეს აკლდა!
+            _ordersService = ordersService;
             _logger = logger;
         }
 
-        // Admin-only: update status — require full-access token
+        // UpdateStatus =======================================================
         [HttpPatch("{id}/status")]
         [Authorize(Policy = "MfaRequired", Roles = "Admin")]
-        public async Task<IActionResult> UpdateStatus(int id, [FromBody] OrderStatus newStatus) {
+        public async Task<ApiResponse<OrderStatus>> UpdateStatus([FromRoute] int id, [FromQuery] OrderStatus newStatus) {
+
+            _logger.LogInformation($"ადმინი ცვლის შეკვეთის #{id} სტატუსს. ახალი სტატუსი: {newStatus}");
+
             var order = await _context.Orders
                 .Include(o => o.Items)
                 .FirstOrDefaultAsync(o => o.Id == id);
 
             if (order == null)
-                return NotFound("შეკვეთა ვერ მოიძებნა.");
+                throw new ApiException(ApiErrorCode.NotFound, "The Order Not Found", 404);
 
-            // თუ მენეჯერი აუქმებს ან რეჯექტს უკეთებს Pending შეკვეთას
-            if ((newStatus == OrderStatus.Cancelled || newStatus == OrderStatus.Rejected)
-                 && order.Status == OrderStatus.Pending) {
-                var stockRestored = await RestoreStockAsync(order);
+            var oldStatus = order.Status;
+
+            // 1. თუ ზუსტად იგივე სტატუსს ანიჭებს
+            if (oldStatus == newStatus)
+                throw new ApiException(ApiErrorCode.BadRequest, $"The Order is already in Status: {newStatus}", 400);
+
+            // დამხმარე ბულიანები ჯგუფების გასამარტივებლად
+            bool isOldActive = oldStatus == OrderStatus.Pending || oldStatus == OrderStatus.Confirmed;
+            bool isNewActive = newStatus == OrderStatus.Pending || newStatus == OrderStatus.Confirmed;
+
+            bool isOldFlop = oldStatus == OrderStatus.Rejected || oldStatus == OrderStatus.Cancelled;
+            bool isNewFlop = newStatus == OrderStatus.Rejected || newStatus == OrderStatus.Cancelled;
+
+            // 🎯 ქეისი ა: გადასვლა აქტიურიდან გაუქმებულში (მარაგის აღდგენა საჭიროა)
+            if (isOldActive && isNewFlop) {
+                _logger.LogInformation($"შეკვეთა #{id} უქმდება. ხდება მარაგის აღდგენა (Increase)...");
+                var stockRestored = await _ordersService.RestoreStockAsync(order); // შენი სერვისის მეთოდი
                 if (!stockRestored)
-                    return StatusCode(500, "მარაგის აღდგენისას მოხდა შეცდომა.");
+                    throw new ApiException(ApiErrorCode.InternalServerError, "მარაგის აღდგენისას მოხდა შეცდომა", 500);
+            }
+            // 🎯 ქეისი ბ: გადასვლა გაუქმებულიდან ისევ აქტიურში (მარაგის ხელახლა ჩამოჭრა საჭიროა)
+            else if (isOldFlop && isNewActive) {
+                _logger.LogInformation($"შეკვეთა #{id} ბრუნდება აქტიურში. ხდება მარაგის ხელახლა ჩამოჭრა (Decrease)...");
+
+                // 🔥 სერვისში უნდა გქონდეს მეთოდი, რომელიც მარაგს აკლებს (Drop/Decrease)
+                var stockDecreased = await _ordersService.DecreaseStockAsync(order);
+                if (!stockDecreased)
+                    throw new ApiException(ApiErrorCode.BadRequest, "მარაგის ხელახლა ჩამოჭრისას მოხდა შეცდომა (შესაძლოა ნაშთი არ არის)", 400);
+            }
+            // 🎯 ქეისი გ: შიდა გადასვლები (Pending <-> Confirmed) ან (Rejected <-> Cancelled)
+            else {
+                _logger.LogInformation($"ხდება შიდა სტატუსის ცვლილება ({oldStatus} -> {newStatus}). მარაგები ხელუხლებელია.");
             }
 
-            // სტატუსის უბრალო განახლება (მაგ: Shipped, Completed და ა.შ.)
+            // სტატუსის საბოლოო განახლება ბაზაში
             order.Status = newStatus;
             await _context.SaveChangesAsync();
 
-            return Ok($"შეკვეთის სტატუსი განახლდა: {newStatus}");
+            return new ApiResponse<OrderStatus>(newStatus, httpCode: 200);
         }
 
-        // Create order: require full-access token (User role)
+        // CreateOrder =======================================================
         [HttpPost("create-order")]
         [Authorize(Policy = "MfaRequired", Roles = "User")]
         public async Task<ActionResult<OrderDetailedResponse>> CreateOrder([FromBody] CreateOrderRequest request) {
 
             var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             if (string.IsNullOrEmpty(userIdClaim)) {
-                return Unauthorized("მომხმარებლის იდენტიფიკაცია ვერ მოხერხდა.");
+                throw new ApiException(ApiErrorCode.Unauthorized, "მომხმარებლის იდენტიფიკაცია ვერ მოხერხდა", 401);
             }
             int customerId = int.Parse(userIdClaim);
 
             var client = _httpClientFactory.CreateClient("ProductService");
 
-            // 🛠️ ვამზადებთ ბალკ შემოწმებას (ID + რაოდენობა)
+            var currentToken = Request.Headers["Authorization"].ToString();
+
+            if (!string.IsNullOrEmpty(currentToken)) {
+                client.DefaultRequestHeaders.Add("Authorization", currentToken);
+            }
             var checkRequest = request.Items.Select(i => new {
                 i.ProductId,
                 i.Quantity
             }).ToList();
-
-
-            // 🛠️ ამოვიღებთ შემოსული რექვესთიდან ტოკენს (Bearer eyJhbG...)
-            var currentToken = Request.Headers["Authorization"].ToString();
-
-            // 🛠️ თუ ტოკენი არსებობს, ავტომატურად ვაყოლებთ Product API-სთან რექვესთს
-            if (!string.IsNullOrEmpty(currentToken)) {
-                client.DefaultRequestHeaders.Add("Authorization", currentToken);
-            }
-
             var response = await client.PostAsJsonAsync("products/check-stock-bulk", checkRequest);
 
             if (!response.IsSuccessStatusCode) {
-                return BadRequest("პროდუქტები არ არის მარაგში ან სერვისი მიუწვდომელია.");
+                throw new ApiException(ApiErrorCode.BadRequest, "პროდუქტები არ არის მარაგში ან სერვისი მიუწვდომელია", 400);
             }
 
-            // 2. ვიღებთ ინფორმაციას (მხოლოდ ერთხელ ვკითხულობთ Content-ს!)
             var productInfo = await response.Content.ReadFromJsonAsync<List<ProductCheckResponse>>()
                               ?? new List<ProductCheckResponse>();
 
-            // ვამოწმებთ, ყველა მოთხოვნილი პროდუქტი თუ მოიძებნა
             if (productInfo.Count != request.Items.Count) {
-                return BadRequest("ზოგიერთი თქვენი პროდუქტი ვერ მოიძებნა მარაგში.");
+                throw new ApiException(ApiErrorCode.BadRequest, "ზოგიერთი თქვენი პროდუქტი ვერ მოიძებნა მარაგში", 400);
             }
 
-            // 3. ვქმნით შეკვეთების ობიექტს (Pending სტატუსით)
             var newOrder = new Order {
                 CustomerId = customerId,
                 OrderDate = DateTime.UtcNow,
@@ -107,21 +128,17 @@ namespace BasisBank.Orders.Api.Controllers {
             };
 
             foreach (var itemInfo in productInfo) {
-                // ვიღებთ რაოდენობას ორიგინალი მოთხოვნიდან
                 var requestedQty = request.Items.First(i => i.ProductId == itemInfo.ProductId).Quantity;
 
                 var orderItem = new OrderItem {
                     ProductId = itemInfo.ProductId,
                     Quantity = requestedQty,
-                    Price = itemInfo.CurrentPrice // ფასი მოდის ბაზიდან (უსაფრთხოა)
+                    Price = itemInfo.CurrentPrice
                 };
 
                 newOrder.Items.Add(orderItem);
                 newOrder.TotalPrice += (orderItem.Price * orderItem.Quantity);
             }
-
-
-            // 4. ვამცირებთ მარაგს (სანამ ჩვენს ბაზაში ჩავწერთ)
 
             var decreasedItems = new List<OrderItem>();
             foreach (var item in newOrder.Items) {
@@ -129,29 +146,28 @@ namespace BasisBank.Orders.Api.Controllers {
 
                 if (!res.IsSuccessStatusCode) {
                     _logger.LogError($"მარაგის შემცირება ვერ მოხერხდა: {item.ProductId}");
-                    await RollbackStockAsync(decreasedItems, client);
-                    return BadRequest("მარაგის განახლებისას მოხდა შეცდომა.");
+                    await _ordersService.RollbackStockAsync(decreasedItems, client);
+                    throw new ApiException(ApiErrorCode.BadRequest, "მარაგის განახლებისას მოხდა შეცდომა", 400);
                 }
             }
-            //  ვინახავთ შეკვეთას ჩვენს ბაზაში
+
             try {
                 _context.Orders.Add(newOrder);
                 await _context.SaveChangesAsync();
             }
             catch (Exception ex) {
-                _logger.LogError(ex, "შეკვეთის ბაზაში შენახვა ჩავარდა! ვიწყვევთ მარაგების სრულ Rollback-ს.");
-                await RollbackStockAsync(newOrder.Items.ToList(), client); // სრული Rollback
-                return StatusCode(500, "შეკვეთის გაფორმებისას მოხდა შიდა შეცდომა, მარაგები შენარჩუნებულია.");
+                await _ordersService.RollbackStockAsync(newOrder.Items.ToList(), client);
+                throw new ApiException(ApiErrorCode.InternalServerError, "შეკვეთის გაფორმებისას მოხდა შიდა შეცდომა, მარაგები შენარჩუნებულია", 500);
             }
 
-            // 6. ვაბრუნებთ შექმნილ რესურსს
-            return CreatedAtAction(
-                nameof(GetOrderById),
-                new { id = newOrder.Id },
-                OrderDetailedResponse.FromEntity(newOrder)
-            );
+            var responseData = OrderDetailedResponse.FromEntity(newOrder);
+
+            var result = new ApiResponse<OrderDetailedResponse>(responseData, httpCode: 200);
+
+            return Ok(result);
         }
 
+        // GetOrderById =======================================================
         [HttpGet("{id}")]
         [Authorize(Roles = "User,Admin")]
         public async Task<ActionResult<OrderDetailedResponse>> GetOrderById(int id) {
@@ -167,11 +183,11 @@ namespace BasisBank.Orders.Api.Controllers {
 
             if (order == null)
                 return NotFound($"შეკვეთა ID-ით {id} ვერ მოიძებნა.");
-
-            return Ok(OrderDetailedResponse.FromEntity(order));
+            var result = OrderDetailedResponse.FromEntity(order);
+            return Ok(new ApiResponse<OrderDetailedResponse>(result));
         }
 
-        // Cancel order: require full-access token (User role)
+        // CancelOrder =======================================================
         [HttpPost("{id}/cancel")]
         [Authorize(Policy = "MfaRequired", Roles = "User")]
         public async Task<IActionResult> CancelOrder(int id) {
@@ -202,36 +218,8 @@ namespace BasisBank.Orders.Api.Controllers {
             return Ok(new ApiResponse<string>(result));
         }
 
-        private async Task RollbackStockAsync(List<OrderItem> items, HttpClient client) {
-            foreach (var item in items) {
-                try {
-                    await client.PutAsync($"products/{item.ProductId}/increase-stock?quantity={item.Quantity}", null);
-                }
-                catch (Exception ex) {
-                    _logger.LogCritical(ex, $"კრიტიკული შეცდომა: Rollback-ის დროს ვეღარ მოხერხდა პროდუქტის მარაგის აღდგენა: {item.ProductId}");
-                }
-            }
-        }
-        private async Task<bool> RestoreStockAsync(Order order) {
-            // სახელი უნდა იყოს ზუსტად ისეთივე, როგორიც CreateOrder-შია!
-            var client = _httpClientFactory.CreateClient("ProductService");
-            // 🛠️ ამოვიღებთ შემოსული რექვესთიდან ტოკენს (Bearer eyJhbG...)
-            var currentToken = Request.Headers["Authorization"].ToString();
+        // RollbackStockAsync =======================================================
 
-            // 🛠️ თუ ტოკენი არსებობს, ავტომატურად ვაყოლებთ Product API-სთან რექვესთს
-            if (!string.IsNullOrEmpty(currentToken)) {
-                client.DefaultRequestHeaders.Add("Authorization", currentToken);
-            }
-            foreach (var item in order.Items) {
-                // ლოგიკა იგივე რჩება
-                var response = await client.PutAsync($"products/{item.ProductId}/increase-stock?quantity={item.Quantity}", null);
 
-                if (!response.IsSuccessStatusCode) {
-                    _logger.LogError($"მარაგის აღდგენა ვერ მოხერხდა: {item.ProductId}");
-                    return false;
-                }
-            }
-            return true;
-        }
     }
 }
