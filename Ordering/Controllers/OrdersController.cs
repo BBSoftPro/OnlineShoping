@@ -34,6 +34,16 @@ namespace BasisBank.Orders.Api.Controllers {
             return Ok(new ApiResponse<OrderDetailedResponse>(responseData, httpCode: 200));
         }
 
+        [HttpGet]
+        [Authorize(Roles = "User,Admin")]
+        public async Task<ActionResult<ApiResponse<List<OrderDetailedResponse>>>> GetMyOrders([FromQuery] OrderQueryRequest queryDto) {
+            int customerId = GetUserId();
+            bool isAdmin = User.IsInRole("Admin");
+
+            var result = await _ordersService.GetOrdersByCustomerAsync(customerId, isAdmin, queryDto);
+            return Ok(new ApiResponse<List<OrderDetailedResponse>>(result));
+        }
+
         [HttpGet("{id}")]
         [Authorize(Roles = "User,Admin")]
         public async Task<ActionResult<OrderDetailedResponse>> GetOrderById(int id) {

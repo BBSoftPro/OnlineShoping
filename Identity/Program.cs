@@ -18,9 +18,11 @@ using System.Collections.ObjectModel;
 using System.Data;
 using System.IdentityModel.Tokens.Jwt;
 using System.Text;
+using BasisBank.SharedLib.Logging;
 
 JwtSecurityTokenHandler.DefaultInboundClaimTypeMap.Clear();
 var builder = WebApplication.CreateBuilder(args);
+builder.ConfigureSharedSerilog("Identity");
 builder.Services.AddHttpContextAccessor();
 
 var columnOptions = new ColumnOptions();
