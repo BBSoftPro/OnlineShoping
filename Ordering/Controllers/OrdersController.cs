@@ -23,7 +23,7 @@ namespace BasisBank.Orders.Api.Controllers {
         [Authorize(Policy = "MfaRequired", Roles = "Admin")]
         public async Task<ApiResponse<OrderStatus>> UpdateStatus([FromRoute] int id, [FromQuery] OrderStatus newStatus) {
             var result = await _ordersService.UpdateStatusAsync(id, newStatus);
-            return new ApiResponse<OrderStatus>(result, httpCode: 200);
+            return new ApiResponse<OrderStatus>(result, errorCode: 200);
         }
 
         [HttpPost("create-order")]
@@ -31,7 +31,7 @@ namespace BasisBank.Orders.Api.Controllers {
         public async Task<ActionResult<OrderDetailedResponse>> CreateOrder([FromBody] CreateOrderRequest request) {
             int customerId = GetUserId();
             var responseData = await _ordersService.CreateOrderAsync(request, customerId);
-            return Ok(new ApiResponse<OrderDetailedResponse>(responseData, httpCode: 200));
+            return Ok(new ApiResponse<OrderDetailedResponse>(responseData));
         }
 
         [HttpGet]
@@ -64,7 +64,7 @@ namespace BasisBank.Orders.Api.Controllers {
         private int GetUserId() {
             var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             if (string.IsNullOrEmpty(userIdClaim))
-                throw new ApiException(ApiErrorCode.Unauthorized, "მომხმარებლის იდენტიფიკაცია ვერ მოხერხდა", 401);
+                throw new ApiException(ApiErrorCode.Unauthorized, "მომხმარებლის იდენტიფიკაცია ვერ მოხერხდა");
             return int.Parse(userIdClaim);
         }
     }

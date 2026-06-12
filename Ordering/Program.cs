@@ -2,6 +2,8 @@ using BasisBank.Orders.Api.Data;
 using BasisBank.Orders.Api.Interfaces;
 using BasisBank.Orders.Api.Services;
 using BasisBank.SharedLib.Api.Filters;
+using BasisBank.SharedLib.DTOs;
+using BasisBank.SharedLib.Exceptions;
 using BasisBank.SharedLib.Middlewares; // შემოგვაქვს საერთო მიდლვეარები
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
@@ -84,6 +86,35 @@ builder.Services
             ValidAudience = jwtSettings["Audience"],
             ValidateLifetime = true,
             ClockSkew = TimeSpan.Zero
+        };
+        options.Events = new JwtBearerEvents {
+            OnChallenge = async context => {
+                // ვაუქმებთ .NET-ის სტანდარტულ პასუხს
+                context.HandleResponse();
+
+                context.Response.StatusCode = 401;
+                context.Response.ContentType = "application/json";
+
+                var apiResponse = new ApiResponse<object?>(
+                    result: null,
+                    errorCode: (int)ApiErrorCode.Unauthorized,
+                    message: "Unauthorized"
+                );
+
+                await context.Response.WriteAsJsonAsync(apiResponse);
+            },
+            OnForbidden = async context => {
+                context.Response.StatusCode = 403;
+                context.Response.ContentType = "application/json";
+
+                var apiResponse = new ApiResponse<object?>(
+                    result: null,
+                    errorCode: 403, // ან შესაბამისი კოდი ენუმიდან
+                    message: "თქვენ არ გაქვთ ამ მოქმედების შესრულების უფლება (არასაკმარისი როლი)."
+                );
+
+                await context.Response.WriteAsJsonAsync(apiResponse);
+            }
         };
     });
 

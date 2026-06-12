@@ -25,11 +25,11 @@ namespace BasisBank.Orders.Api.Services {
         public async Task<OrderStatus> UpdateStatusAsync(int id, OrderStatus newStatus) {
             var order = await _context.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id);
             if (order == null)
-                throw new ApiException(ApiErrorCode.NotFound, "The Order Not Found", 404);
+                throw new ApiException(ApiErrorCode.NotFound, "The Order Not Found");
 
             var oldStatus = order.Status;
             if (oldStatus == newStatus)
-                throw new ApiException(ApiErrorCode.BadRequest, $"The Order is already in Status: {newStatus}", 400);
+                throw new ApiException(ApiErrorCode.BadRequest, $"The Order is already in Status: {newStatus}");
 
             bool isOldActive = oldStatus == OrderStatus.Pending || oldStatus == OrderStatus.Confirmed;
             bool isNewActive = newStatus == OrderStatus.Pending || newStatus == OrderStatus.Confirmed;
@@ -38,11 +38,11 @@ namespace BasisBank.Orders.Api.Services {
 
             if (isOldActive && isNewFlop) {
                 if (!await RestoreStockAsync(order))
-                    throw new ApiException(ApiErrorCode.InternalServerError, "Error while restoring stock", 500);
+                    throw new ApiException(ApiErrorCode.InternalServerError, "Error while restoring stock");
             }
             else if (isOldFlop && isNewActive) {
                 if (!await DecreaseStockAsync(order))
-                    throw new ApiException(ApiErrorCode.BadRequest, "Unable to decrease stock (Not enough items)", 400);
+                    throw new ApiException(ApiErrorCode.BadRequest, "Unable to decrease stock (Not enough items)");
             }
 
             order.Status = newStatus;
@@ -58,13 +58,13 @@ namespace BasisBank.Orders.Api.Services {
             var response = await client.PostAsJsonAsync("products/check-stock-bulk", checkRequest);
 
             if (!response.IsSuccessStatusCode)
-                throw new ApiException(ApiErrorCode.BadRequest, "Product service unavailable", 400);
+                throw new ApiException(ApiErrorCode.BadRequest, "Product service unavailable");
 
             var apiResponse = await response.Content.ReadFromJsonAsync<ApiResponse<List<ProductCheckResponse>>>();
 
             var productInfo = apiResponse?.Result ?? new List<ProductCheckResponse>();
             if (productInfo.Count != request.Items.Count)
-                throw new ApiException(ApiErrorCode.BadRequest, "Some products were not found", 400);
+                throw new ApiException(ApiErrorCode.BadRequest, "Some products were not found");
 
             var newOrder = new Order {
                 CustomerId = customerId,
@@ -82,7 +82,7 @@ namespace BasisBank.Orders.Api.Services {
             }
 
             if (!await DecreaseStockAsync(newOrder))
-                throw new ApiException(ApiErrorCode.BadRequest, "Error while updating stock", 400);
+                throw new ApiException(ApiErrorCode.BadRequest, "Error while updating stock");
 
             try {
                 _context.Orders.Add(newOrder);
@@ -91,7 +91,7 @@ namespace BasisBank.Orders.Api.Services {
             catch (Exception ex) {
                 _logger.LogError(ex, "Failed to save order, rolling back stock");
                 await RollbackStockAsync(newOrder.Items.ToList(), client);
-                throw new ApiException(ApiErrorCode.InternalServerError, "Internal error, stock restored.", 500);
+                throw new ApiException(ApiErrorCode.InternalServerError, "Internal error, stock restored.");
             }
 
             return OrderDetailedResponse.FromEntity(newOrder);
@@ -128,7 +128,7 @@ namespace BasisBank.Orders.Api.Services {
 
             var order = await query.FirstOrDefaultAsync(o => o.Id == id);
             if (order == null)
-                throw new ApiException(ApiErrorCode.NotFound, "Order not found", 404);
+                throw new ApiException(ApiErrorCode.NotFound, "Order not found");
 
             return OrderDetailedResponse.FromEntity(order);
         }
@@ -137,14 +137,14 @@ namespace BasisBank.Orders.Api.Services {
         public async Task<string> CancelOrderByUserAsync(int id, int customerId) {
             var order = await _context.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id && o.CustomerId == customerId);
             if (order == null)
-                throw new ApiException(ApiErrorCode.NotFound, "შეკვეთა ვერ მოიძებნა", 404);
+                throw new ApiException(ApiErrorCode.NotFound, "შეკვეთა ვერ მოიძებნა");
 
             if (order.Status != OrderStatus.Pending) {
-                throw new ApiException(ApiErrorCode.BadRequest, "გაუქმება დასაშვებია მხოლოდ Pending სტატუსის შეკვეთებისთვის.", 400);
+                throw new ApiException(ApiErrorCode.BadRequest, "გაუქმება დასაშვებია მხოლოდ Pending სტატუსის შეკვეთებისთვის.");
             }
 
             if (!await RestoreStockAsync(order))
-                throw new ApiException(ApiErrorCode.InternalServerError, "მარაგის აღდგენისას მოხდა შეცდომა", 500);
+                throw new ApiException(ApiErrorCode.InternalServerError, "მარაგის აღდგენისას მოხდა შეცდომა");
 
             order.Status = OrderStatus.Cancelled;
             await _context.SaveChangesAsync();

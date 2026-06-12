@@ -3,10 +3,9 @@
         public int StatusCode { get; }
         public ApiErrorCode ErrorCode { get; }
 
-        public ApiException(ApiErrorCode errorCode, string message, int statusCode = 400)
+        public ApiException(ApiErrorCode errorCode, string message)
             : base(message) {
             ErrorCode = errorCode;
-            StatusCode = statusCode;
         }
     }
 }

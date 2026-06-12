@@ -14,7 +14,6 @@ namespace BasisBank.SharedLib.Api.Filters {
 
                 apiResponse = new ApiResponse<object?>(
                     result: null,
-                    httpCode: apiEx.StatusCode,
                     errorCode: (int)apiEx.ErrorCode,
                     message: apiEx.Message
                 );
@@ -23,7 +22,6 @@ namespace BasisBank.SharedLib.Api.Filters {
                 statusCode = 500;
                 apiResponse = new ApiResponse<object?>(
                     result: null,
-                    httpCode: 500,
                     errorCode: (int)ApiErrorCode.InternalServerError,
                     message: "მოხდა გაუთვალისწინებელი შეცდომა."
                 );

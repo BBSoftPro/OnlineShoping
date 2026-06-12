@@ -19,7 +19,7 @@ namespace BasisBank.ProductCatalog.Api.Controllers {
         [Authorize(Policy = "MfaRequired", Roles = "User,Admin")]
         public async Task<ActionResult<ApiResponse<PaginatedProductResponse>>> GetProducts([FromQuery] string? name, [FromQuery] int page = 1, [FromQuery] int pageSize = 10) {
             var result = await _productsService.GetProductsAsync(name, page, pageSize);
-            var response = new ApiResponse<PaginatedProductResponse>(result: result, httpCode: 200);
+            var response = new ApiResponse<PaginatedProductResponse>(result: result);
             return Ok(response);
         }
 
@@ -27,7 +27,7 @@ namespace BasisBank.ProductCatalog.Api.Controllers {
         [Authorize(Policy = "MfaRequired", Roles = "User,Admin")]
         public async Task<ActionResult<ApiResponse<ProductResponse>>> GetProduct(int id) {
             var result = await _productsService.GetProductByIdAsync(id);
-            var response = new ApiResponse<ProductResponse>(result: result, httpCode: 200);
+            var response = new ApiResponse<ProductResponse>(result: result);
             return Ok(response);
         }
 
@@ -35,7 +35,7 @@ namespace BasisBank.ProductCatalog.Api.Controllers {
         [Authorize(Roles = "Admin")]
         public async Task<ActionResult<ApiResponse<ProductResponse>>> CreateProduct([FromBody] ProductCreateRequest request) {
             var result = await _productsService.CreateProductAsync(request);
-            var response = new ApiResponse<ProductResponse>(result: result, httpCode: 200, errorCode: null, message: null);
+            var response = new ApiResponse<ProductResponse>(result: result);
             return Ok(response);
         }
 
@@ -43,7 +43,7 @@ namespace BasisBank.ProductCatalog.Api.Controllers {
         [Authorize(Roles = "Admin")]
         public async Task<ActionResult<ApiResponse<object?>>> UpdateProduct(int id, [FromBody] ProductUpdateRequest request) {
             await _productsService.UpdateProductAsync(id, request);
-            var response = new ApiResponse<object?>(result: null, httpCode: 200, message: null);
+            var response = new ApiResponse<object?>(result: null);
             return Ok(response);
         }
 
@@ -51,7 +51,7 @@ namespace BasisBank.ProductCatalog.Api.Controllers {
         [Authorize(Roles = "User,Admin")]
         public async Task<ActionResult<ApiResponse<List<ProductCheckResponse>>>> CheckStockBulk([FromBody] List<ProductCheckRequest> requestedItems) {
             var result = await _productsService.CheckStockBulkAsync(requestedItems);
-            var response = new ApiResponse<List<ProductCheckResponse>>(result: result, httpCode: 200);
+            var response = new ApiResponse<List<ProductCheckResponse>>(result: result);
             return Ok(response);
         }
 
@@ -59,7 +59,7 @@ namespace BasisBank.ProductCatalog.Api.Controllers {
         [Authorize(Roles = "User,Admin")]
         public async Task<ActionResult<ApiResponse<bool>>> IncreaseStock(int id, [FromQuery] int quantity) {
             await _productsService.IncreaseStockAsync(id, quantity);
-            var response = new ApiResponse<bool>(result: true, httpCode: 200);
+            var response = new ApiResponse<bool>(result: true, errorCode: 200);
             return Ok(response);
         }
 
@@ -67,7 +67,7 @@ namespace BasisBank.ProductCatalog.Api.Controllers {
         [Authorize(Roles = "User,Admin")]
         public async Task<ActionResult<ApiResponse<bool>>> DecreaseStock(int id, [FromQuery] int quantity) {
             await _productsService.DecreaseStockAsync(id, quantity);
-            var response = new ApiResponse<bool>(result: true, httpCode: 200);
+            var response = new ApiResponse<bool>(result: true, errorCode: 200);
             return Ok(response);
         }
     }

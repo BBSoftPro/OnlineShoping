@@ -20,26 +20,20 @@ namespace BasisBank.SharedLib.Middlewares {
 
                 context.Response.ContentType = "application/json";
 
-                int statusCode = 400;
                 ApiErrorCode errorCode = ApiErrorCode.BadRequest;
-                string message = "მოთხოვნა ვერ შესრულდა (Bad Request).";
+                string message = "BadRequest";
 
                 if (ex is ApiException apiEx) {
-                    statusCode = apiEx.StatusCode;
                     errorCode = apiEx.ErrorCode;
                     message = apiEx.Message;
                 }
                 else {
-                    statusCode = 500;
                     errorCode = ApiErrorCode.InternalServerError;
-                    message = "სერვერზე დაფიქსირდა შიდა შეცდომა.";
+                    message = "InternalServerError";
                 }
-
-                context.Response.StatusCode = statusCode;
 
                 var apiResponse = new ApiResponse<object?>(
                     result: null,
-                    httpCode: statusCode,
                     errorCode: (int)errorCode,
                     message: message
                 );
