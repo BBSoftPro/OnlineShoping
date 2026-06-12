@@ -3,6 +3,7 @@ using BasisBank.Orders.Api.DTOs.Requests;
 using BasisBank.Orders.Api.DTOs.Responses;
 using BasisBank.Orders.Api.Entities;
 using BasisBank.Orders.Api.Interfaces;
+using BasisBank.SharedLib.DTOs;
 using BasisBank.SharedLib.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
@@ -49,7 +50,6 @@ namespace BasisBank.Orders.Api.Services {
             return newStatus;
         }
 
-        // 2. შეკვეთის შექმნა (კოპილოტის კარგი ლოგიკა, ოპტიმიზირებული)
         public async Task<OrderDetailedResponse> CreateOrderAsync(CreateOrderRequest request, int customerId) {
             var client = _httpClientFactory.CreateClient("ProductService");
             AttachToken(client);
@@ -60,7 +60,9 @@ namespace BasisBank.Orders.Api.Services {
             if (!response.IsSuccessStatusCode)
                 throw new ApiException(ApiErrorCode.BadRequest, "Product service unavailable", 400);
 
-            var productInfo = await response.Content.ReadFromJsonAsync<List<ProductCheckResponse>>() ?? new List<ProductCheckResponse>();
+            var apiResponse = await response.Content.ReadFromJsonAsync<ApiResponse<List<ProductCheckResponse>>>();
+
+            var productInfo = apiResponse?.Result ?? new List<ProductCheckResponse>();
             if (productInfo.Count != request.Items.Count)
                 throw new ApiException(ApiErrorCode.BadRequest, "Some products were not found", 400);
 

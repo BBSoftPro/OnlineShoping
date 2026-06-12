@@ -59,7 +59,7 @@ namespace BasisBank.ProductCatalog.Api.Services {
 
             if (pod.Any()) {
                 if (pod.Any(d => d.Name == request.Name)) {
-                    throw new ApiException(ApiErrorCode.Conflict, $"პროდუქტი დასახელებით '{request.Name}' უკვე არსებობს კატალოგში", 70);
+                    throw new ApiException(ApiErrorCode.Conflict, $"პროდუქტი დასახელებით '{request.Name}' უკვე არსებობს კატალოგში", 69);
                 }
 
                 if (pod.Any(d => d.SKU == request.SKU)) {
