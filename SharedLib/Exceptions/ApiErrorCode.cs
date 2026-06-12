@@ -12,6 +12,7 @@
         InvalidOtp = 104,
         Unauthorized = 401,
         BadRequest = 400,
-        NotFound = 404
+        NotFound = 404,
+        Conflict = 69
     }
 }

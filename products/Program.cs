@@ -1,6 +1,10 @@
 ﻿using BasisBank.ProductCatalog.Api.Data;
+using BasisBank.ProductCatalog.Api.Interfaces;
+using BasisBank.ProductCatalog.Api.Services;
+using BasisBank.SharedLib.Api.Filters;
 using BasisBank.SharedLib.Middlewares;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -86,6 +90,23 @@ internal class Program {
                     ClockSkew = TimeSpan.Zero
                 };
             });
+        builder.Services.AddScoped<IProductsService, ProductsService>();
+        // --- 4. Controllers & API Behavior ---
+        builder.Services.AddControllers(options => {
+            options.Filters.Add<ApiExceptionFilter>();
+        })
+        .AddJsonOptions(options => {
+            options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+        })
+        .ConfigureApiBehaviorOptions(options => {
+            options.InvalidModelStateResponseFactory = context => {
+                return new BadRequestObjectResult(new {
+                    Result = (object?)null,
+                    ErrorCode = 400,
+                    Message = "BadRequest"
+                });
+            };
+        });
 
         builder.Services.AddAuthorization(options => {
             options.AddPolicy("MfaRequired", policy =>
