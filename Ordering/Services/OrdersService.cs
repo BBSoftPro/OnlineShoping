@@ -1,11 +1,13 @@
 ﻿using BasisBank.Orders.Api.Data;
+using BasisBank.Orders.Api.DTOs.Requests;
+using BasisBank.Orders.Api.DTOs.Responses;
 using BasisBank.Orders.Api.Entities;
 using BasisBank.Orders.Api.Interfaces;
 using BasisBank.SharedLib.Exceptions;
+using Microsoft.EntityFrameworkCore;
 
 namespace BasisBank.Orders.Api.Services {
     public class OrdersService : IOrdersService {
-
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IHttpContextAccessor _httpContextAccessor;
         private readonly OrdersDbContext _context;
@@ -17,65 +19,150 @@ namespace BasisBank.Orders.Api.Services {
             _context = context;
             _logger = logger;
         }
-        public async Task<string> CancelAsync(Order order) {
-            var stockRestored = await RestoreStockAsync(order);
-            if (!stockRestored)
-                throw new ApiException(ApiErrorCode.InternalServerError, "დაფიქსირდა შეცდომა.", 500);
+
+        // 1. ადმინის მიერ სტატუსის მართვა (მარაგების ავტომატური კორექციით)
+        public async Task<OrderStatus> UpdateStatusAsync(int id, OrderStatus newStatus) {
+            var order = await _context.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id);
+            if (order == null)
+                throw new ApiException(ApiErrorCode.NotFound, "The Order Not Found", 404);
+
+            var oldStatus = order.Status;
+            if (oldStatus == newStatus)
+                throw new ApiException(ApiErrorCode.BadRequest, $"The Order is already in Status: {newStatus}", 400);
+
+            bool isOldActive = oldStatus == OrderStatus.Pending || oldStatus == OrderStatus.Confirmed;
+            bool isNewActive = newStatus == OrderStatus.Pending || newStatus == OrderStatus.Confirmed;
+            bool isOldFlop = oldStatus == OrderStatus.Rejected || oldStatus == OrderStatus.Cancelled;
+            bool isNewFlop = newStatus == OrderStatus.Rejected || newStatus == OrderStatus.Cancelled;
+
+            if (isOldActive && isNewFlop) {
+                if (!await RestoreStockAsync(order))
+                    throw new ApiException(ApiErrorCode.InternalServerError, "Error while restoring stock", 500);
+            }
+            else if (isOldFlop && isNewActive) {
+                if (!await DecreaseStockAsync(order))
+                    throw new ApiException(ApiErrorCode.BadRequest, "Unable to decrease stock (Not enough items)", 400);
+            }
+
+            order.Status = newStatus;
+            await _context.SaveChangesAsync();
+            return newStatus;
+        }
+
+        // 2. შეკვეთის შექმნა (კოპილოტის კარგი ლოგიკა, ოპტიმიზირებული)
+        public async Task<OrderDetailedResponse> CreateOrderAsync(CreateOrderRequest request, int customerId) {
+            var client = _httpClientFactory.CreateClient("ProductService");
+            AttachToken(client);
+
+            var checkRequest = request.Items.Select(i => new { i.ProductId, i.Quantity }).ToList();
+            var response = await client.PostAsJsonAsync("products/check-stock-bulk", checkRequest);
+
+            if (!response.IsSuccessStatusCode)
+                throw new ApiException(ApiErrorCode.BadRequest, "Product service unavailable", 400);
+
+            var productInfo = await response.Content.ReadFromJsonAsync<List<ProductCheckResponse>>() ?? new List<ProductCheckResponse>();
+            if (productInfo.Count != request.Items.Count)
+                throw new ApiException(ApiErrorCode.BadRequest, "Some products were not found", 400);
+
+            var newOrder = new Order {
+                CustomerId = customerId,
+                OrderDate = DateTime.UtcNow,
+                Status = OrderStatus.Pending,
+                TotalPrice = 0m,
+                Items = new List<OrderItem>()
+            };
+
+            foreach (var itemInfo in productInfo) {
+                var requestedQty = request.Items.First(i => i.ProductId == itemInfo.ProductId).Quantity;
+                var orderItem = new OrderItem { ProductId = itemInfo.ProductId, Quantity = requestedQty, Price = itemInfo.CurrentPrice };
+                newOrder.Items.Add(orderItem);
+                newOrder.TotalPrice += (orderItem.Price * orderItem.Quantity);
+            }
+
+            if (!await DecreaseStockAsync(newOrder))
+                throw new ApiException(ApiErrorCode.BadRequest, "Error while updating stock", 400);
+
+            try {
+                _context.Orders.Add(newOrder);
+                await _context.SaveChangesAsync();
+            }
+            catch (Exception ex) {
+                _logger.LogError(ex, "Failed to save order, rolling back stock");
+                await RollbackStockAsync(newOrder.Items.ToList(), client);
+                throw new ApiException(ApiErrorCode.InternalServerError, "Internal error, stock restored.", 500);
+            }
+
+            return OrderDetailedResponse.FromEntity(newOrder);
+        }
+
+        // 3. შეკვეთის წამოღება (იდეალური ვერსია - ადმინი ხედავს ყველას, იუზერი მარტო თავისას)
+        public async Task<OrderDetailedResponse> GetOrderByIdAsync(int id, int customerId, bool isAdmin) {
+            var query = _context.Orders.Include(o => o.Items).AsQueryable();
+            if (!isAdmin)
+                query = query.Where(o => o.CustomerId == customerId);
+
+            var order = await query.FirstOrDefaultAsync(o => o.Id == id);
+            if (order == null)
+                throw new ApiException(ApiErrorCode.NotFound, "Order not found", 404);
+
+            return OrderDetailedResponse.FromEntity(order);
+        }
+
+        // 4. მომხმარებლის მიერ გაუქმება (მხოლოდ PENDING სტატუსზე)
+        public async Task<string> CancelOrderByUserAsync(int id, int customerId) {
+            var order = await _context.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id && o.CustomerId == customerId);
+            if (order == null)
+                throw new ApiException(ApiErrorCode.NotFound, "შეკვეთა ვერ მოიძებნა", 404);
+
+            if (order.Status != OrderStatus.Pending) {
+                throw new ApiException(ApiErrorCode.BadRequest, "გაუქმება დასაშვებია მხოლოდ Pending სტატუსის შეკვეთებისთვის.", 400);
+            }
+
+            if (!await RestoreStockAsync(order))
+                throw new ApiException(ApiErrorCode.InternalServerError, "მარაგის აღდგენისას მოხდა შეცდომა", 500);
 
             order.Status = OrderStatus.Cancelled;
             await _context.SaveChangesAsync();
-
             return "Success";
         }
 
-        public async Task<bool> RestoreStockAsync(Order order) {
-            var client = _httpClientFactory.CreateClient("ProductService");
-            var currentToken = _httpContextAccessor.HttpContext?.Request.Headers["Authorization"].ToString();
-            if (!string.IsNullOrEmpty(currentToken)) {
-                client.DefaultRequestHeaders.Add("Authorization", currentToken);
-            }
-            foreach (var item in order.Items) {
-                var response = await client.PutAsync($"products/{item.ProductId}/increase-stock?quantity={item.Quantity}", null);
+        // დამხმარე პრივატული მეთოდები
+        private void AttachToken(HttpClient client) {
+            var token = _httpContextAccessor.HttpContext?.Request.Headers["Authorization"].ToString();
+            if (!string.IsNullOrEmpty(token))
+                client.DefaultRequestHeaders.Add("Authorization", token);
+        }
 
-                if (!response.IsSuccessStatusCode) {
-                    _logger.LogError($"მარაგის აღდგენა ვერ მოხერხდა: {item.ProductId}");
+        private async Task<bool> RestoreStockAsync(Order order) {
+            var client = _httpClientFactory.CreateClient("ProductService");
+            AttachToken(client);
+            foreach (var item in order.Items) {
+                var res = await client.PutAsync($"products/{item.ProductId}/increase-stock?quantity={item.Quantity}", null);
+                if (!res.IsSuccessStatusCode)
                     return false;
-                }
             }
             return true;
         }
 
-        public async Task<bool> DecreaseStockAsync(Order order) {
+        private async Task<bool> DecreaseStockAsync(Order order) {
             var client = _httpClientFactory.CreateClient("ProductService");
-            var currentToken = _httpContextAccessor.HttpContext?.Request.Headers["Authorization"].ToString();
-
-            if (!string.IsNullOrEmpty(currentToken)) {
-                client.DefaultRequestHeaders.Add("Authorization", currentToken);
-            }
-
-            var decreasedItems = new List<OrderItem>();
-
+            AttachToken(client);
+            var decreased = new List<OrderItem>();
             foreach (var item in order.Items) {
-                var response = await client.PutAsync($"products/{item.ProductId}/decrease-stock?quantity={item.Quantity}", null);
-
-                if (!response.IsSuccessStatusCode) {
-                    _logger.LogError($"მარაგის შემცირება ვერ მოხერხდა პროდუქტზე: {item.ProductId}");
-                    // თუ რომელიმე პროდუქტზე გაფუჭდა, აქამდე რაც შევამცირეთ, იმათ უკან ვყრით (Rollback)
-                    await RollbackStockAsync(decreasedItems, client);
+                var res = await client.PutAsync($"products/{item.ProductId}/decrease-stock?quantity={item.Quantity}", null);
+                if (!res.IsSuccessStatusCode) {
+                    await RollbackStockAsync(decreased, client);
                     return false;
                 }
-                decreasedItems.Add(item);
+                decreased.Add(item);
             }
             return true;
         }
-        public async Task RollbackStockAsync(List<OrderItem> items, HttpClient client) {
+
+        private async Task RollbackStockAsync(List<OrderItem> items, HttpClient client) {
             foreach (var item in items) {
-                try {
-                    await client.PutAsync($"products/{item.ProductId}/increase-stock?quantity={item.Quantity}", null);
-                }
-                catch (Exception ex) {
-                    _logger.LogCritical(ex, $"კრიტიკული შეცდომა: Rollback-ის დროს ვეღარ მოხერხდა პროდუქტის მარაგის აღდგენა: {item.ProductId}");
-                }
+                try { await client.PutAsync($"products/{item.ProductId}/increase-stock?quantity={item.Quantity}", null); }
+                catch (Exception ex) { _logger.LogCritical(ex, "Rollback failed for product {ProductId}", item.ProductId); }
             }
         }
     }

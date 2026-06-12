@@ -1,10 +1,12 @@
-﻿using BasisBank.Orders.Api.Entities;
+﻿using BasisBank.Orders.Api.DTOs.Requests;
+using BasisBank.Orders.Api.DTOs.Responses;
+using BasisBank.Orders.Api.Entities;
 
 namespace BasisBank.Orders.Api.Interfaces {
     public interface IOrdersService {
-        Task<string> CancelAsync(Order order);
-        Task<bool> RestoreStockAsync(Order order);
-        Task<bool> DecreaseStockAsync(Order order);
-        Task RollbackStockAsync(List<OrderItem> items, HttpClient client);
+        Task<OrderStatus> UpdateStatusAsync(int id, OrderStatus newStatus);
+        Task<OrderDetailedResponse> CreateOrderAsync(CreateOrderRequest request, int customerId);
+        Task<OrderDetailedResponse> GetOrderByIdAsync(int id, int customerId, bool isAdmin);
+        Task<string> CancelOrderByUserAsync(int id, int customerId);
     }
 }
