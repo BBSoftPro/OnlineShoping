@@ -95,6 +95,29 @@ namespace BasisBank.Orders.Api.Services {
             return OrderDetailedResponse.FromEntity(newOrder);
         }
 
+        public async Task<List<OrderDetailedResponse>> GetOrdersByCustomerAsync(int customerId, bool isAdmin, OrderQueryRequest queryDto) {
+            var query = _context.Orders.Include(o => o.Items).AsQueryable();
+
+            // 1. უსაფრთხოების ფილტრი (იუზერს მხოლოდ თავისი, ადმინს - ყველასი)
+            if (!isAdmin) {
+                query = query.Where(o => o.CustomerId == customerId);
+            }
+
+            // 2. სტატუსით ფილტრაცია (თუ ჩამოსაშლელი სიიდან აირჩიეს კონკრეტული სტატუსი)
+            if (queryDto.Status.HasValue) {
+                query = query.Where(o => o.Status == queryDto.Status.Value);
+            }
+
+            // 3. ფეიჯინგი (Pagination) და სორტირება უახლესის მიხედვით
+            var orders = await query
+                .OrderByDescending(o => o.OrderDate)
+                .Skip((queryDto.PageNumber - 1) * queryDto.PageSize) // გამოტოვე წინა გვერდები
+                .Take(queryDto.PageSize)                             // წამოიღე მხოლოდ ლიმიტირებული რაოდენობა
+                .ToListAsync();
+
+            return orders.Select(OrderDetailedResponse.FromEntity).ToList();
+        }
+
         // 3. შეკვეთის წამოღება (იდეალური ვერსია - ადმინი ხედავს ყველას, იუზერი მარტო თავისას)
         public async Task<OrderDetailedResponse> GetOrderByIdAsync(int id, int customerId, bool isAdmin) {
             var query = _context.Orders.Include(o => o.Items).AsQueryable();
