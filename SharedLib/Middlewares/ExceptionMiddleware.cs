@@ -1,11 +1,14 @@
-﻿using BasisBank.SharedLib.Exceptions;
+﻿using BasisBank.SharedLib.DTOs;
+using BasisBank.SharedLib.Exceptions;
 using Microsoft.AspNetCore.Http;
 
 namespace BasisBank.SharedLib.Middlewares {
     public class ExceptionMiddleware {
         private readonly RequestDelegate _next;
 
-        public ExceptionMiddleware(RequestDelegate next) => _next = next;
+        public ExceptionMiddleware(RequestDelegate next) {
+            _next = next;
+        }
 
         public async Task InvokeAsync(HttpContext context) {
             try {
@@ -17,31 +20,34 @@ namespace BasisBank.SharedLib.Middlewares {
 
                 context.Response.ContentType = "application/json";
 
-                int statusCode = 400; // default 
-                ApiErrorCode errorCode = ApiErrorCode.BadRequest;
-                string message = "მოთხოვნა ვერ შესრულდა (Bad Request).";
+                int statusCode = StatusCodes.Status500InternalServerError;
+                ApiErrorCode errorCode = ApiErrorCode.InternalServerError;
+                string message = "Unexpected System error.";
 
-                // თუ კოდიდან ჩვენი კონკრეტული ApiException ვისროლეთ
                 if (ex is ApiException apiEx) {
-                    statusCode = apiEx.StatusCode;
                     errorCode = apiEx.ErrorCode;
                     message = apiEx.Message;
-                }
-                else {
-                    // ნამდვილი კრაში (მაგ: NullReference, Database error და ა.შ.)
-                    statusCode = 500;
-                    errorCode = ApiErrorCode.InternalServerError;
-                    message = "სერვერზე დაფიქსირდა შიდა შეცდომა.";
+
+                    statusCode = apiEx.ErrorCode switch {
+                        ApiErrorCode.NotFound => StatusCodes.Status404NotFound,
+                        ApiErrorCode.Unauthorized => StatusCodes.Status401Unauthorized,
+                        ApiErrorCode.ValidationError => StatusCodes.Status400BadRequest,
+                        ApiErrorCode.BadRequest => StatusCodes.Status400BadRequest,
+                        ApiErrorCode.Conflict => StatusCodes.Status409Conflict,
+
+                        _ => StatusCodes.Status400BadRequest
+                    };
                 }
 
                 context.Response.StatusCode = statusCode;
 
-                var response = new {
-                    ErrorCode = (int)errorCode,
-                    Message = message
-                };
+                var apiResponse = new ApiResponse<object?>(
+                    result: null,
+                    errorCode: (int)errorCode,
+                    message: message
+                );
 
-                await context.Response.WriteAsJsonAsync(response);
+                await context.Response.WriteAsJsonAsync(apiResponse);
             }
         }
     }

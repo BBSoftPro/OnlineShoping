@@ -1,9 +1,12 @@
 using BasisBank.Identity.Api.Data;
 using BasisBank.Identity.Api.Entities;
-using BasisBank.Identity.Api.Filters;
 using BasisBank.Identity.Api.Interfaces;
-using BasisBank.Identity.Api.Middlewares;
 using BasisBank.Identity.Api.Services;
+using BasisBank.SharedLib.Api.Filters;
+using BasisBank.SharedLib.DTOs;
+using BasisBank.SharedLib.Exceptions;
+using BasisBank.SharedLib.Logging;
+using BasisBank.SharedLib.Middlewares;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -11,59 +14,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Serilog;
-using Serilog.Debugging;
-using Serilog.Events;
-using Serilog.Sinks.MSSqlServer;
-using System.Collections.ObjectModel;
-using System.Data;
 using System.IdentityModel.Tokens.Jwt;
 using System.Text;
-using BasisBank.SharedLib.Logging;
 
 JwtSecurityTokenHandler.DefaultInboundClaimTypeMap.Clear();
 var builder = WebApplication.CreateBuilder(args);
 builder.ConfigureSharedSerilog("Identity");
 builder.Services.AddHttpContextAccessor();
-
-var columnOptions = new ColumnOptions();
-columnOptions.Store.Clear();
-// დამატებითი სვეტების სია
-columnOptions.AdditionalColumns = new Collection<SqlColumn>
-{
-    new SqlColumn { ColumnName = "ApplicationId", DataType = SqlDbType.Int },
-    new SqlColumn { ColumnName = "ApplicationName", DataType = SqlDbType.NVarChar, DataLength = 100 },
-    new SqlColumn { ColumnName = "ServiceName", DataType = SqlDbType.NVarChar, DataLength = 250 },
-    new SqlColumn { ColumnName = "MethodName", DataType = SqlDbType.NVarChar, DataLength = 100 },
-    new SqlColumn { ColumnName = "LocalDate", DataType = SqlDbType.Date },
-    new SqlColumn { ColumnName = "LocalTime", DataType = SqlDbType.Time },
-    new SqlColumn { ColumnName = "IsRequest", DataType = SqlDbType.Bit },
-    new SqlColumn { ColumnName = "IsResponse", DataType = SqlDbType.Bit },
-    new SqlColumn { ColumnName = "Data", DataType = SqlDbType.NVarChar, DataLength = -1 },
-    new SqlColumn { ColumnName = "GroupId", DataType = SqlDbType.UniqueIdentifier }
-};
-
-// Use configuration value if present (add "MonitoringConnection" to appsettings), fallback to local
-var monitoringConn = builder.Configuration.GetConnectionString("MonitoringConnection")
-                     ?? "Server=.;Database=Monitoring_DB;Trusted_Connection=True;TrustServerCertificate=True;";
-
-Log.Logger = new LoggerConfiguration()
-    .MinimumLevel.Information()
-    .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
-    .Enrich.FromLogContext()
-    .Enrich.WithProperty("ApplicationName", "BasisBank.Identity.Api")
-    .Enrich.WithProperty("ServiceName", "Identity")
-    // DB sink — only events where LogToDb = true
-    .WriteTo.Logger(lc => lc
-        .Filter.ByIncludingOnly(le => le.Properties.ContainsKey("LogToDb") && le.Properties["LogToDb"].ToString().Trim('"').Equals("True", StringComparison.OrdinalIgnoreCase))
-        .WriteTo.MSSqlServer(
-            connectionString: monitoringConn,
-            sinkOptions: new Serilog.Sinks.MSSqlServer.MSSqlServerSinkOptions { TableName = "ActivityLogs", AutoCreateSqlTable = true },
-            columnOptions: columnOptions))
-    .WriteTo.Console()
-    .CreateLogger();
-
-SelfLog.Enable(msg => Console.Error.WriteLine($"Serilog SelfLog: {msg}"));
-
 builder.Host.UseSerilog();
 // --- 1. Database & Identity Services ---
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
@@ -92,7 +49,37 @@ builder.Services.AddAuthentication(options => {
         ValidateLifetime = true,
         ClockSkew = TimeSpan.Zero
     };
+    options.Events = new JwtBearerEvents {
+        OnChallenge = async context => {
+
+            context.HandleResponse();
+
+            context.Response.StatusCode = 401;
+            context.Response.ContentType = "application/json";
+
+            var apiResponse = new ApiResponse<object?>(
+                result: null,
+                errorCode: (int)ApiErrorCode.Unauthorized,
+                message: "Unauthorized"
+            );
+
+            await context.Response.WriteAsJsonAsync(apiResponse);
+        },
+        OnForbidden = async context => {
+            context.Response.StatusCode = 403;
+            context.Response.ContentType = "application/json";
+
+            var apiResponse = new ApiResponse<object?>(
+                result: null,
+                errorCode: (int)ApiErrorCode.Forbidden,
+                message: "Forbidden"
+            );
+
+            await context.Response.WriteAsJsonAsync(apiResponse);
+        }
+    };
 });
+
 
 builder.Services.AddAuthorization(options => {
     options.AddPolicy("MfaRequired", policy =>
@@ -107,22 +94,25 @@ builder.Services.Configure<DataProtectionTokenProviderOptions>(options => option
 
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<ITokenService, TokenService>();
+builder.Services.AddScoped<IRoleService, RoleService>();
+builder.Services.AddScoped<IAccountService, AccountService>();
 
 // --- 4. Controllers & API Behavior ---
 builder.Services.AddControllers(options => {
     options.Filters.Add<ApiExceptionFilter>();
 })
 .AddJsonOptions(options => {
-    // ეს არის ის "თარჯიმანი", რომელიც JSON-ის სტრინგს ენუმად აქცევს
     options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
 })
 .ConfigureApiBehaviorOptions(options => {
     options.InvalidModelStateResponseFactory = context => {
-        return new BadRequestObjectResult(new {
-            Result = (object?)null,
-            ErrorCode = 400,
-            Message = "BadRequest"
-        });
+        return new BadRequestObjectResult(
+              new ApiResponse<object?>(
+                      result: null,
+                      errorCode: (int)ApiErrorCode.BadRequest,
+                      message: "BadRequest"
+                  )
+          );
     };
 });
 
@@ -137,7 +127,7 @@ builder.Services.AddSwaggerGen(c => {
         Scheme = "Bearer",
         BearerFormat = "JWT",
         In = ParameterLocation.Header,
-        Description = "შეიყვანეთ ტოკენი这样: {your_token}"
+        Description = "შეიყვანეთ ტოკენი ასე: {your_token}"
     });
     c.AddSecurityRequirement(new OpenApiSecurityRequirement {
         {
@@ -151,40 +141,28 @@ builder.Services.AddSwaggerGen(c => {
 
 var app = builder.Build();
 
-// 2. StatusCodePages (ჭერს "ცარიელ" პასუხებს: 401, 404, 500)
-app.UseStatusCodePages(async context => {
-    context.HttpContext.Response.ContentType = "application/json";
-    var statusCode = context.HttpContext.Response.StatusCode;
-
-    await context.HttpContext.Response.WriteAsJsonAsync(new {
-        Result = (object?)null,
-        ErrorCode = statusCode,
-        Message = statusCode switch {
-            401 => "Unauthorized",
-            403 => "Forbidden",
-            404 => "NotFound",
-            500 => "Internal Server Error",
-            _ => "Error"
-        }
-    });
-});
-
 if (app.Environment.IsDevelopment()) {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
 
-// pipeline ordering (recommended)
 app.UseMiddleware<ExceptionMiddleware>();
 app.UseHttpsRedirection();
 
-app.UseAuthentication();                         // ensure authentication runs
-app.UseMiddleware<RequestResponseLoggingMiddleware>(); // logging after authentication
+app.UseAuthentication();
+app.UseMiddleware<RequestResponseLoggingMiddleware>(3, "BasisBank.Identity.Api", "Identity");
+
 app.UseAuthorization();
-
 app.MapControllers();
-
-// Seed only roles in Development (no automatic dev-admin creation)
+app.Use(async (ctx, next) => {
+    var user = ctx.User;
+    if (user?.Identity?.IsAuthenticated == true) {
+        var claims = user.Claims.Select(c => $"{c.Type}={c.Value}");
+        var authHeader = ctx.Request.Headers["Authorization"].FirstOrDefault() ?? "";
+        Console.WriteLine($"[DEBUG] Path={ctx.Request.Path} Authorization='{authHeader}' Claims: {string.Join("; ", claims)}");
+    }
+    await next();
+});
 if (app.Environment.IsDevelopment()) {
     using (var scope = app.Services.CreateScope()) {
         var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();

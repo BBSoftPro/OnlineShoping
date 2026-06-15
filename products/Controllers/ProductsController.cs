@@ -1,6 +1,7 @@
 ﻿using BasisBank.ProductCatalog.Api.DTOs.Requests;
 using BasisBank.ProductCatalog.Api.DTOs.Responses;
 using BasisBank.ProductCatalog.Api.Interfaces;
+using BasisBank.SharedLib.DTOs;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -16,51 +17,58 @@ namespace BasisBank.ProductCatalog.Api.Controllers {
 
         [HttpGet]
         [Authorize(Policy = "MfaRequired", Roles = "User,Admin")]
-        public async Task<ActionResult<PaginatedProductResponse>> GetProducts([FromQuery] string? name, [FromQuery] int page = 1, [FromQuery] int pageSize = 10) {
+        public async Task<ActionResult<ApiResponse<PaginatedProductResponse>>> GetProducts([FromQuery] string? name, [FromQuery] int page = 1, [FromQuery] int pageSize = 10) {
             var result = await _productsService.GetProductsAsync(name, page, pageSize);
-            return Ok(result);
+            var response = new ApiResponse<PaginatedProductResponse>(result: result);
+            return Ok(response);
         }
 
         [HttpGet("{id}/details")]
         [Authorize(Policy = "MfaRequired", Roles = "User,Admin")]
-        public async Task<ActionResult<ProductResponse>> GetProduct(int id) {
+        public async Task<ActionResult<ApiResponse<ProductResponse>>> GetProduct(int id) {
             var result = await _productsService.GetProductByIdAsync(id);
-            return Ok(result);
+            var response = new ApiResponse<ProductResponse>(result: result);
+            return Ok(response);
         }
 
         [HttpPost("add")]
         [Authorize(Roles = "Admin")]
-        public async Task<ActionResult<ProductResponse>> CreateProduct([FromBody] ProductCreateRequest request) {
+        public async Task<ActionResult<ApiResponse<ProductResponse>>> CreateProduct([FromBody] ProductCreateRequest request) {
             var result = await _productsService.CreateProductAsync(request);
-            return CreatedAtAction(nameof(GetProduct), new { id = result.Id }, result);
+            var response = new ApiResponse<ProductResponse>(result: result);
+            return Ok(response);
         }
 
         [HttpPut("{id}/update")]
         [Authorize(Roles = "Admin")]
-        public async Task<IActionResult> UpdateProduct(int id, [FromBody] ProductUpdateRequest request) {
+        public async Task<ActionResult<ApiResponse<object?>>> UpdateProduct(int id, [FromBody] ProductUpdateRequest request) {
             await _productsService.UpdateProductAsync(id, request);
-            return NoContent();
+            var response = new ApiResponse<object?>(result: null);
+            return Ok(response);
         }
 
         [HttpPost("check-stock-bulk")]
         [Authorize(Roles = "User,Admin")]
-        public async Task<ActionResult<List<ProductCheckResponse>>> CheckStockBulk([FromBody] List<ProductCheckRequest> requestedItems) {
+        public async Task<ActionResult<ApiResponse<List<ProductCheckResponse>>>> CheckStockBulk([FromBody] List<ProductCheckRequest> requestedItems) {
             var result = await _productsService.CheckStockBulkAsync(requestedItems);
-            return Ok(result);
+            var response = new ApiResponse<List<ProductCheckResponse>>(result: result);
+            return Ok(response);
         }
 
         [HttpPut("{id}/increase-stock")]
         [Authorize(Roles = "User,Admin")]
-        public async Task<IActionResult> IncreaseStock(int id, [FromQuery] int quantity) {
-            var result = await _productsService.IncreaseStockAsync(id, quantity);
-            return Ok(result);
+        public async Task<ActionResult<ApiResponse<bool>>> IncreaseStock(int id, [FromQuery] int quantity) {
+            await _productsService.IncreaseStockAsync(id, quantity);
+            var response = new ApiResponse<bool>(result: true, errorCode: 200);
+            return Ok(response);
         }
 
         [HttpPut("{id}/decrease-stock")]
         [Authorize(Roles = "User,Admin")]
-        public async Task<IActionResult> DecreaseStock(int id, [FromQuery] int quantity) {
-            var result = await _productsService.DecreaseStockAsync(id, quantity);
-            return Ok(result);
+        public async Task<ActionResult<ApiResponse<bool>>> DecreaseStock(int id, [FromQuery] int quantity) {
+            await _productsService.DecreaseStockAsync(id, quantity);
+            var response = new ApiResponse<bool>(result: true, errorCode: 200);
+            return Ok(response);
         }
     }
 }

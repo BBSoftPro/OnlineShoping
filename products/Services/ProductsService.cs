@@ -45,7 +45,7 @@ namespace BasisBank.ProductCatalog.Api.Services {
         public async Task<ProductResponse> GetProductByIdAsync(int id) {
             var product = await _context.Products.FindAsync(id);
             if (product == null)
-                throw new ApiException(ApiErrorCode.NotFound, $"პროდუქტი ID-ით {id} ვერ მოიძებნა", 400);
+                throw new ApiException(ApiErrorCode.NotFound, $"პროდუქტი ID-ით {id} ვერ მოიძებნა");
 
             return ProductResponse.FromEntity(product);
         }
@@ -59,11 +59,11 @@ namespace BasisBank.ProductCatalog.Api.Services {
 
             if (pod.Any()) {
                 if (pod.Any(d => d.Name == request.Name)) {
-                    throw new ApiException(ApiErrorCode.Conflict, $"პროდუქტი დასახელებით '{request.Name}' უკვე არსებობს კატალოგში", 70);
+                    throw new ApiException(ApiErrorCode.Conflict, $"პროდუქტი დასახელებით '{request.Name}' უკვე არსებობს კატალოგში");
                 }
 
                 if (pod.Any(d => d.SKU == request.SKU)) {
-                    throw new ApiException(ApiErrorCode.Conflict, $"პროდუქტი SKU-თი '{request.SKU}' უკვე არსებობს", 69);
+                    throw new ApiException(ApiErrorCode.Conflict, $"პროდუქტი SKU-თი '{request.SKU}' უკვე არსებობს");
                 }
             }
 
@@ -83,15 +83,15 @@ namespace BasisBank.ProductCatalog.Api.Services {
 
         public async Task UpdateProductAsync(int id, ProductUpdateRequest request) {
             if (id != request.Id)
-                throw new ApiException(ApiErrorCode.BadRequest, "ID-ები არ ემთხვევა", 400);
+                throw new ApiException(ApiErrorCode.BadRequest, "ID-ები არ ემთხვევა");
 
             var existingProduct = await _context.Products.FindAsync(id);
             if (existingProduct == null)
-                throw new ApiException(ApiErrorCode.NotFound, $"პროდუქტი ID-ით {id} ვერ მოიძებნა", 404);
+                throw new ApiException(ApiErrorCode.NotFound, $"პროდუქტი ID-ით {id} ვერ მოიძებნა");
 
             var skuExists = await _context.Products.AnyAsync(p => p.SKU == request.SKU && p.Id != id);
             if (skuExists)
-                throw new ApiException(ApiErrorCode.Conflict, "ეს SKU უკვე გამოყენებულია სხვა პროდუქტის მიერ", 69);
+                throw new ApiException(ApiErrorCode.Conflict, "ეს SKU უკვე გამოყენებულია სხვა პროდუქტის მიერ");
 
             existingProduct.SKU = request.SKU;
             existingProduct.Price = request.Price;
@@ -120,11 +120,11 @@ namespace BasisBank.ProductCatalog.Api.Services {
 
         public async Task<object> IncreaseStockAsync(int id, int quantity) {
             if (quantity <= 0)
-                throw new ApiException(ApiErrorCode.BadRequest, "რაოდენობა უნდა იყოს 0-ზე მეტი", 400);
+                throw new ApiException(ApiErrorCode.BadRequest, "რაოდენობა უნდა იყოს 0-ზე მეტი");
 
             var product = await _context.Products.FindAsync(id);
             if (product == null)
-                throw new ApiException(ApiErrorCode.NotFound, "პროდუქტი ვერ მოიძებნა", 404);
+                throw new ApiException(ApiErrorCode.NotFound, "პროდუქტი ვერ მოიძებნა");
 
             product.StockQuantity += quantity;
 
@@ -139,7 +139,7 @@ namespace BasisBank.ProductCatalog.Api.Services {
 
         public async Task<object> DecreaseStockAsync(int id, int quantity) {
             if (quantity <= 0)
-                throw new ApiException(ApiErrorCode.BadRequest, "რაოდენობა უნდა იყოს 0-ზე მეტი", 400);
+                throw new ApiException(ApiErrorCode.BadRequest, "რაოდენობა უნდა იყოს 0-ზე მეტი");
 
             var affectedRows = await _context.Database.ExecuteSqlRawAsync(
                 "UPDATE Products SET StockQuantity = StockQuantity - {0} WHERE Id = {1} AND IsActive = 1 AND StockQuantity >= {0}",
@@ -149,10 +149,10 @@ namespace BasisBank.ProductCatalog.Api.Services {
                 // თუ არცერთი სვეტი არ შეიცვალა, ვამოწმებთ მიზეზს
                 var prod = await _context.Products.FindAsync(id);
                 if (prod == null || !prod.IsActive)
-                    throw new ApiException(ApiErrorCode.NotFound, "პროდუქტი ვერ მოიძებნა ან არააქტიურია", 404);
+                    throw new ApiException(ApiErrorCode.NotFound, "პროდუქტი ვერ მოიძებნა ან არააქტიურია");
 
                 _logger.LogWarning($"უარი მარაგის შემცირებაზე (Race Condition დაცვა). პროდუქტი: {id}, მოთხოვნა: {quantity}, ნაშთი: {prod.StockQuantity}");
-                throw new ApiException(ApiErrorCode.Conflict, $"არასაკმარისი მარაგი. დარჩენილია {prod.StockQuantity}", 69);
+                throw new ApiException(ApiErrorCode.Conflict, $"არასაკმარისი მარაგი. დარჩენილია {prod.StockQuantity}");
             }
 
             var updatedProduct = await _context.Products.FindAsync(id);

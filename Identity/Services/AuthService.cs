@@ -3,21 +3,34 @@ using BasisBank.Identity.Api.DTOs.Requests;
 using BasisBank.Identity.Api.DTOs.Responses;
 using BasisBank.Identity.Api.Entities;
 using BasisBank.Identity.Api.Enums;
-using BasisBank.Identity.Api.Exceptions;
 using BasisBank.Identity.Api.Interfaces;
+using BasisBank.SharedLib.Exceptions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 
 namespace BasisBank.Identity.Api.Services {
-    public class AuthService : IAuthService {
+    public partial class AuthService : IAuthService {
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly RoleManager<IdentityRole<int>> _roleManager;
         private readonly ITokenService _tokenService;
         private readonly ApplicationDbContext _context;
         private readonly IConfiguration _configuration;
+
+        [GeneratedRegex(@"^\d{11}$")]
+        private static partial Regex IdentificationIdRegex();
+
+        [GeneratedRegex(@"^[a-zA-Z0-9]{9}$")]
+        private static partial Regex PassportRegex();
+
+        [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+        private static partial Regex EmailRegex();
+
+        [GeneratedRegex(@"^5\d{8}$")]
+        private static partial Regex PhoneNumberRegex();
 
         public AuthService(
             UserManager<ApplicationUser> userManager,
@@ -47,92 +60,93 @@ namespace BasisBank.Identity.Api.Services {
                 await _context.SaveChangesAsync();
             }
         }
+
         public async Task<LoginRes> RefreshTokenAsync(RefreshTokenReq? req) {
-            // 1. ვალიდაცია
+            // 1. Validation
             if (req == null || string.IsNullOrEmpty(req.RefreshToken)) {
-                throw new ApiException(ApiErrorCode.BadRequest, "მოთხოვნა არავალიდურია.", 400);
+                throw new ApiException(ApiErrorCode.BadRequest, "BadRequest");
             }
 
-            // 2. მოძებნა ბაზაში
+            // 2. Find in database
             var storedToken = await _context.RefreshTokens
                 .FirstOrDefaultAsync(t => t.Token == req.RefreshToken);
 
-            // 3. შემოწმება
+            // 3. Check token validity
             if (storedToken == null || storedToken.IsUsed || storedToken.IsRevoked || storedToken.ExpiryDate < DateTime.UtcNow) {
-                throw new ApiException(ApiErrorCode.TokenExpired, "სესია ამოწურულია. გთხოვთ გაიაროთ ავტორიზაცია.", 401);
+                throw new ApiException(ApiErrorCode.TokenExpired, "Session has expired. Please log in again");
             }
 
-            // 4. იუზერის ამოღება
+            // 4. Retrieve user
             var user = await _userManager.FindByIdAsync(storedToken.UserId.ToString());
             if (user == null) {
-                throw new ApiException(ApiErrorCode.Unauthorized, "მომხმარებელი ვერ მოიძებნა.", 401);
+                throw new ApiException(ApiErrorCode.UserNotFound, "User not found");
             }
 
-            // 5. ძველი ტოკენის დახურვა
+            // 5. Invalidate old token
             storedToken.IsUsed = true;
             _context.RefreshTokens.Update(storedToken);
             await _context.SaveChangesAsync();
 
-            // 6. ახალი წყვილის გაცემა
+            // 6. Generate new token pair
             var roles = await _userManager.GetRolesAsync(user);
             return await GenerateFullAuth(user, roles, true);
         }
+
         public async Task<AuthRes> RegisterUserAsync(SignUpReq req) {
             var userByName = await _userManager.FindByNameAsync(req.UserName);
             if (userByName != null) {
-                return new AuthRes { Success = false, Message = "მომხმარებლის სახელი უკვე დაკავებულია." };
+                throw new ApiException(ApiErrorCode.UsernameAlreadyExists, "Username is already taken");
             }
-            // 🛠️. IdentificationId ვალიდაცია (ზუსტად 11 ციფრი)
+
+            // 🛠️ IdentificationId Validation (Exactly 11 digits)
             if (!string.IsNullOrWhiteSpace(req.IdentificationId)) {
-                var userByPhone = await _userManager.Users.AnyAsync(u => u.IdentificationId == req.IdentificationId);
-                if (userByPhone) {
-                    return new AuthRes { Success = false, Message = "ამ პირადობით უკვე რეგისტრირებულია მომხმარებელი" };
+                var userByIdId = await _userManager.Users.AnyAsync(u => u.IdentificationId == req.IdentificationId);
+                if (userByIdId) {
+                    throw new ApiException(ApiErrorCode.IdentificationIdAlreadyExists, "A user with this Identification ID is already registered");
                 }
-                if (!System.Text.RegularExpressions.Regex.IsMatch(req.IdentificationId, @"^\d{11}$")) {
-                    return new AuthRes { Success = false, Message = "IdentificationId უნდა შედგებოდეს ზუსტად 11 ციფრისგან." };
+                if (!IdentificationIdRegex().IsMatch(req.IdentificationId)) {
+                    throw new ApiException(ApiErrorCode.InvalidIdentificationId, "Identification ID must consist of exactly 11 digits");
                 }
             }
 
-            // 🛠️. Passport ვალიდაცია (9 სიმბოლო: ლათინური ასოები ან ციფრები)
+            // 🛠️ Passport Validation (Exactly 9 alphanumeric characters)
             if (!string.IsNullOrWhiteSpace(req.Passport)) {
-                var userByPhone = await _userManager.Users.AnyAsync(u => u.Passport == req.Passport);
-                if (userByPhone) {
-                    return new AuthRes { Success = false, Message = "ამ პასპორტით უკვე რეგისტრირებულია მომხმარებელი" };
+                var userByPassport = await _userManager.Users.AnyAsync(u => u.Passport == req.Passport);
+                if (userByPassport) {
+                    throw new ApiException(ApiErrorCode.PassportAlreadyExists, "A user with this passport is already registered");
                 }
-                if (!System.Text.RegularExpressions.Regex.IsMatch(req.Passport, @"^[a-zA-Z0-9]{9}$")) {
-                    return new AuthRes { Success = false, Message = "Passport უნდა შედგებოდეს 9 ლათინური სიმბოლოსგან ან ციფრისგან." };
+                if (!PassportRegex().IsMatch(req.Passport)) {
+                    throw new ApiException(ApiErrorCode.InvalidPassport, "Passport must consist of exactly 9 alphanumeric characters");
                 }
             }
-            // 🛠️ 1. ელ-ფოსტის (Email) ვალიდაცია და უნიკალურობა
-            if (!string.IsNullOrWhiteSpace(req.Email)) {
 
-                // ა) ფორმატის შემოწმება სწორი ელ-ფოსტის რეგექსით
+            // 🛠️ Email Validation and Uniqueness
+            if (!string.IsNullOrWhiteSpace(req.Email)) {
                 var emailRegex = @"^[^@\s]+@[^@\s]+\.[^@\s]+$";
-                if (!System.Text.RegularExpressions.Regex.IsMatch(req.Email, emailRegex)) {
-                    return new AuthRes { Success = false, Message = "ელ-ფოსტის ფორმატი არასწორია (მაგ: მაგალითი@gmail.com)." };
+                if (!EmailRegex().IsMatch(req.Email)) {
+                    throw new ApiException(ApiErrorCode.InvalidEmail, "Invalid email address format");
                 }
 
-                // ბ) ბაზაში უნიკალურობის შემოწმება (FindById კი არა, FindByEmail-ით ჯობია, უფრო სწრაფია)
                 var userByEmail = await _userManager.FindByEmailAsync(req.Email);
                 if (userByEmail != null) {
-                    return new AuthRes { Success = false, Message = "ასეთი ელ-ფოსტით მომხმარებელი უკვე რეგისტრირებულია." };
+                    throw new ApiException(ApiErrorCode.EmailAlreadyExists, "A user with this email address is already registered");
                 }
             }
 
-            // 🛠️ მობილურის ნომრის ახალი ვალიდაცია: იწყება 5-ით და არის ზუსტად 9 ციფრი
+            // 🛠️ Mobile Number Validation (Starts with 5 and is exactly 9 digits)
             if (!string.IsNullOrWhiteSpace(req.PhoneNumber)) {
                 var userByPhone = await _userManager.Users.AnyAsync(u => u.PhoneNumber == req.PhoneNumber);
                 if (userByPhone) {
-                    return new AuthRes { Success = false, Message = "ეს მობილურის ნომერი უკვე გამოყენებულია სხვა მომხმარებლის მიერ." };
+                    throw new ApiException(ApiErrorCode.PhoneNumberAlreadyExists, "This mobile number is already in use");
                 }
-                if (!System.Text.RegularExpressions.Regex.IsMatch(req.PhoneNumber, @"^5\d{8}$")) {
-                    return new AuthRes { Success = false, Message = "მობილურის ნომერი უნდა იწყებოდეს 5-ით და შედგებოდეს ზუსტად 9 ციფრისგან." };
+                if (!PhoneNumberRegex().IsMatch(req.PhoneNumber)) {
+                    throw new ApiException(ApiErrorCode.InvalidPhoneNumber, "Mobile number must start with 5 and consist of exactly 9 digits");
                 }
             }
 
-            // 3. მინიმუმ ერთ-ერთი აუცილებელია
+            // At least one identity document is required
             if (string.IsNullOrWhiteSpace(req.IdentificationId) && string.IsNullOrWhiteSpace(req.Passport)) {
-                return new AuthRes { Success = false, Message = "IdentificationId ან Passport აუცილებელია." };
+                throw new ApiException(ApiErrorCode.IdentityDocumentRequired, "Either Identification ID or Passport is required");
             }
 
             var user = new ApplicationUser {
@@ -147,43 +161,40 @@ namespace BasisBank.Identity.Api.Services {
 
             var result = await _userManager.CreateAsync(user, req.Password);
             if (!result.Succeeded) {
-                return new AuthRes { Success = false, Message = string.Join(", ", result.Errors.Select(e => e.Description)) };
+                throw new ApiException(ApiErrorCode.BadRequest, string.Join(", ", result.Errors.Select(e => e.Description)));
             }
 
-            // დარეგისტრირების შემდეგ ავტომატურად მივანდოთ default role "User"
+            // Assign default role "User" after registration
             const string defaultRole = "User";
             if (!await _roleManager.RoleExistsAsync(defaultRole)) {
                 var roleCreate = await _roleManager.CreateAsync(new IdentityRole<int>(defaultRole));
                 if (!roleCreate.Succeeded) {
-                    // არ გამოდგა role-ის შექმნა — სადაას არგათამაშებთ მომხმარებელს, წაშალეთ newly created user ან დააბრუნეთ შეცდომა
                     await _userManager.DeleteAsync(user);
-                    return new AuthRes { Success = false, Message = "Failed to create default role." };
+                    throw new ApiException(ApiErrorCode.InternalServerError, "Failed to create default system role");
                 }
             }
 
             var addRoleResult = await _userManager.AddToRoleAsync(user, defaultRole);
             if (!addRoleResult.Succeeded) {
-                // role მინიჭება ვერ მოხდა — rollback user creation to avoid orphan user without proper role
                 await _userManager.DeleteAsync(user);
-                return new AuthRes { Success = false, Message = "User created but failed to assign default role: " + string.Join(", ", addRoleResult.Errors.Select(e => e.Description)) };
+                throw new ApiException(ApiErrorCode.InternalServerError, "User created but failed to assign the default role: " + string.Join(", ", addRoleResult.Errors.Select(e => e.Description)));
             }
 
-            return new AuthRes { Success = true, Message = "მომხმარებელი წარმატებით დარეგისტრირდა." };
+            return new AuthRes { Success = true, Message = "User registered successfully" };
         }
 
         public async Task<LoginRes> LoginAsync(SignInReq? signInReq, ClaimsPrincipal? currentUser) {
             if (signInReq == null) {
-                throw new ApiException(ApiErrorCode.BadRequest, "BadRequest", 400);
+                throw new ApiException(ApiErrorCode.BadRequest, "Invalid sign-in request");
             }
             ApplicationUser? user;
 
             if (signInReq.VerificationId.HasValue) {
                 var jti = currentUser?.FindFirstValue(JwtRegisteredClaimNames.Jti);
-                // prefer ClaimTypes.NameIdentifier (works with ASP.NET mapping); fallback to "sub"
                 var userIdClaim = currentUser?.FindFirstValue(ClaimTypes.NameIdentifier) ?? currentUser?.FindFirstValue(JwtRegisteredClaimNames.Sub);
 
                 if (currentUser == null || string.IsNullOrEmpty(jti) || string.IsNullOrEmpty(userIdClaim) || !int.TryParse(userIdClaim, out int userId)) {
-                    throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized", 401);
+                    throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized");
                 }
 
                 var ticket = await _context.AuthTickets.FirstOrDefaultAsync(t =>
@@ -195,7 +206,7 @@ namespace BasisBank.Identity.Api.Services {
                 );
 
                 if (ticket == null) {
-                    throw new ApiException(ApiErrorCode.TokenExpired, "სესია არავალიდურია ან ვადაგასულია.", 401);
+                    throw new ApiException(ApiErrorCode.TokenExpired, "The verification session is invalid or has expired");
                 }
                 user = await _userManager.FindByIdAsync(userIdClaim);
 
@@ -204,22 +215,22 @@ namespace BasisBank.Identity.Api.Services {
             }
             else {
                 if (string.IsNullOrEmpty(signInReq.UserName)) {
-                    throw new ApiException(ApiErrorCode.ValidationError, "გთხოვთ შეიყვანეთ მომხმარებლის სახელი", 400);
+                    throw new ApiException(ApiErrorCode.ValidationError, "Username is required");
                 }
 
                 if (string.IsNullOrEmpty(signInReq.Password)) {
-                    throw new ApiException(ApiErrorCode.ValidationError, "გთხოვთ შეიყვანეთ მომხმარებლის პაროლი.", 400);
+                    throw new ApiException(ApiErrorCode.ValidationError, "Password is required");
                 }
 
                 user = await _userManager.FindByNameAsync(signInReq.UserName);
 
                 if (user == null || !await _userManager.CheckPasswordAsync(user, signInReq.Password)) {
-                    throw new ApiException(ApiErrorCode.InvalidCredentials, "მომხმარებელი ან პაროლი არასწორია.", 401);
+                    throw new ApiException(ApiErrorCode.InvalidCredentials, "Incorrect username or password");
                 }
             }
 
             if (user == null) {
-                throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized", 401);
+                throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized");
             }
 
             var roles = await _userManager.GetRolesAsync(user);
@@ -229,18 +240,15 @@ namespace BasisBank.Identity.Api.Services {
         }
 
         public async Task<OtpRes> SendOtpAsync(SendOtpReq sendOtpReq, ClaimsPrincipal? currentUser) {
-
             if (!Enum.IsDefined(typeof(SendOtpType), sendOtpReq.Type)) {
-                throw new ApiException(ApiErrorCode.BadRequest, "BadRequest.", 400);
+                throw new ApiException(ApiErrorCode.BadRequest, "Invalid OTP type provided");
             }
 
             var jti = currentUser?.FindFirstValue(JwtRegisteredClaimNames.Jti);
-            // prefer ClaimTypes.NameIdentifier (works with ASP.NET mapping); fallback to "sub"
             var userIdClaim = currentUser?.FindFirstValue(ClaimTypes.NameIdentifier) ?? currentUser?.FindFirstValue(JwtRegisteredClaimNames.Sub);
-            Console.WriteLine($"userIdClaim: {userIdClaim}");
+
             if (currentUser == null || string.IsNullOrEmpty(jti) || string.IsNullOrEmpty(userIdClaim) || !int.TryParse(userIdClaim, out int userId)) {
-                Console.WriteLine($"currentUser: {currentUser}\njti: {jti}");
-                throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized", 401);
+                throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized");
             }
 
             var oldTickets = await _context.AuthTickets
@@ -253,7 +261,7 @@ namespace BasisBank.Identity.Api.Services {
             var user = await _userManager.FindByIdAsync(userIdClaim);
 
             if (user == null) {
-                throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized", 401);
+                throw new ApiException(ApiErrorCode.Unauthorized, "User not found");
             }
 
             var otpCode = RandomNumberGenerator.GetInt32(100000, 999999);
@@ -289,13 +297,11 @@ namespace BasisBank.Identity.Api.Services {
         }
 
         public async Task<VerifyOtpRes> VerifyOtpAndGetIdAsync(VerifyOtpReq verifyOtpReq, ClaimsPrincipal? currentUser) {
-
             var jti = currentUser?.FindFirstValue(JwtRegisteredClaimNames.Jti);
-            // prefer ClaimTypes.NameIdentifier (works with ASP.NET mapping); fallback to "sub"
             var userIdClaim = currentUser?.FindFirstValue(ClaimTypes.NameIdentifier) ?? currentUser?.FindFirstValue(JwtRegisteredClaimNames.Sub);
 
             if (currentUser == null || string.IsNullOrEmpty(jti) || string.IsNullOrEmpty(userIdClaim) || !int.TryParse(userIdClaim, out int userId)) {
-                throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized", 401);
+                throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized");
             }
 
             var ticket = await _context.AuthTickets.FirstOrDefaultAsync(t =>
@@ -304,12 +310,12 @@ namespace BasisBank.Identity.Api.Services {
                 t.SourceTokenId == jti);
 
             if (ticket == null || ticket.IsVerified || ticket.ExpiresAt < DateTime.UtcNow) {
-                throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized", 401);
+                throw new ApiException(ApiErrorCode.OtpExpired, "The OTP session has expired or is invalid");
             }
 
             var user = await _userManager.FindByIdAsync(userIdClaim);
             if (user == null) {
-                throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized", 401);
+                throw new ApiException(ApiErrorCode.UserNotFound, "User associated with this session was not found");
             }
 
             var secretKey = _configuration["OtpSettings:SecretKey"];
@@ -321,11 +327,10 @@ namespace BasisBank.Identity.Api.Services {
             if (ticket.HashedOtp != computedOtpHash) {
                 ticket.AttemptsCount++;
                 await _context.SaveChangesAsync();
-                throw new ApiException(ApiErrorCode.InvalidCredentials, "კოდი არასწორია.", 401);
+                throw new ApiException(ApiErrorCode.InvalidOtp, "Incorrect One-Time Password");
             }
 
             var verificationId = Guid.NewGuid();
-
             var rawVerificationData = $"{verificationId}|{user.SecurityStamp}";
             var verificationHash = Convert.ToBase64String(hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(rawVerificationData)));
 
@@ -358,12 +363,11 @@ namespace BasisBank.Identity.Api.Services {
             rng.GetBytes(randomNumber);
             return Convert.ToBase64String(randomNumber);
         }
+
         private async Task<LoginRes> GenerateFullAuth(ApplicationUser user, IList<string> roles, bool isFullyVerified) {
-            // აგენერირებს Access Token-ს (შენი არსებული სერვისით)
             var accessToken = _tokenService.CreateToken(user, roles, isFullyVerified);
             string? refreshToken = null;
 
-            // Refresh Token-ს ვაძლევთ მხოლოდ მაშინ, როცა MFA გავლილია (isFullyVerified == true)
             if (isFullyVerified) {
                 var activeTokens = await _context.RefreshTokens
                     .Where(t => t.UserId == user.Id && !t.IsRevoked && !t.IsUsed)
@@ -398,13 +402,13 @@ namespace BasisBank.Identity.Api.Services {
         public async Task<string> GenerateDevToken(string userName, string password) {
             var user = await _userManager.FindByNameAsync(userName);
             if (user == null)
-                throw new Exception("მომხმარებელი ვერ მოიძებნა.");
+                throw new ApiException(ApiErrorCode.IncorrectUserOrPassword, "Incorrect User or Password");
 
             var isPasswordValid = await _userManager.CheckPasswordAsync(user, password);
             if (!isPasswordValid)
-                throw new Exception("პაროლი არასწორია.");
-            var roles = await _userManager.GetRolesAsync(user);
+                throw new ApiException(ApiErrorCode.IncorrectUserOrPassword, "Incorrect User or Password");
 
+            var roles = await _userManager.GetRolesAsync(user);
             var token = _tokenService.CreateToken(user, roles, true);
 
             return token;
