@@ -1,5 +1,5 @@
-﻿using BasisBank.SharedLib.Exceptions;
-using BasisBank.SharedLib.DTOs;
+﻿using BasisBank.SharedLib.DTOs;
+using BasisBank.SharedLib.Exceptions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
@@ -20,10 +20,11 @@ namespace BasisBank.SharedLib.Api.Filters {
             }
             else {
                 statusCode = 500;
+                var details = context.Exception.ToString();
                 apiResponse = new ApiResponse<object?>(
                     result: null,
-                    errorCode: (int)ApiErrorCode.InternalServerError,
-                    message: "მოხდა გაუთვალისწინებელი შეცდომა."
+                    errorCode: 500,
+                    message: details
                 );
             }
 

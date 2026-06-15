@@ -7,12 +7,25 @@
         UserNotFound = 4,
         TokenExpired = 5,
         ValidationError = 6,
-        InternalServerError = 99,
+        IncorrectUserOrPassword = 99,
+        InternalServerError = 500,
         OtpExpired = 103,
         InvalidOtp = 104,
         Unauthorized = 401,
         BadRequest = 400,
+        Forbidden = 403,
         NotFound = 404,
-        Conflict = 69
+        Conflict = 69,
+        CreateOrderconflict = 70,
+        UsernameAlreadyExists = 105,
+        IdentificationIdAlreadyExists = 106,
+        InvalidIdentificationId = 107,
+        PassportAlreadyExists = 108,
+        InvalidPassport = 109,
+        EmailAlreadyExists = 110,
+        InvalidEmail = 111,
+        PhoneNumberAlreadyExists = 112,
+        InvalidPhoneNumber = 113,
+        IdentityDocumentRequired = 114
     }
 }

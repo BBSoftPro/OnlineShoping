@@ -20,17 +20,26 @@ namespace BasisBank.SharedLib.Middlewares {
 
                 context.Response.ContentType = "application/json";
 
-                ApiErrorCode errorCode = ApiErrorCode.BadRequest;
-                string message = "BadRequest";
+                int statusCode = StatusCodes.Status500InternalServerError;
+                ApiErrorCode errorCode = ApiErrorCode.InternalServerError;
+                string message = "Unexpected System error.";
 
                 if (ex is ApiException apiEx) {
                     errorCode = apiEx.ErrorCode;
                     message = apiEx.Message;
+
+                    statusCode = apiEx.ErrorCode switch {
+                        ApiErrorCode.NotFound => StatusCodes.Status404NotFound,
+                        ApiErrorCode.Unauthorized => StatusCodes.Status401Unauthorized,
+                        ApiErrorCode.ValidationError => StatusCodes.Status400BadRequest,
+                        ApiErrorCode.BadRequest => StatusCodes.Status400BadRequest,
+                        ApiErrorCode.Conflict => StatusCodes.Status409Conflict,
+
+                        _ => StatusCodes.Status400BadRequest
+                    };
                 }
-                else {
-                    errorCode = ApiErrorCode.InternalServerError;
-                    message = "InternalServerError";
-                }
+
+                context.Response.StatusCode = statusCode;
 
                 var apiResponse = new ApiResponse<object?>(
                     result: null,

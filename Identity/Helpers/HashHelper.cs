@@ -1,4 +1,4 @@
-﻿using BasisBank.Identity.Api.Exceptions;
+﻿using BasisBank.SharedLib.Exceptions;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -12,8 +12,7 @@ namespace BasisBank.Identity.Api.Helpers {
             if (string.IsNullOrWhiteSpace(secret)) {
                 throw new ApiException(
                     ApiErrorCode.InternalServerError,
-                    "OtpSettings:SecretKey missing",
-                    500
+                    "OtpSettings:SecretKey missing"
                 );
             }
 

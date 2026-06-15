@@ -6,5 +6,6 @@
         public decimal TotalPrice { get; set; }
         public OrderStatus Status { get; set; }
         public List<OrderItem> Items { get; set; } = new List<OrderItem>();
+        public string? IdempotencyKey { get; set; }
     }
 }

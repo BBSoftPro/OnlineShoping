@@ -1,7 +1,8 @@
 ﻿using BasisBank.Identity.Api.DTOs.Requests;
 using BasisBank.Identity.Api.DTOs.Responses;
-using BasisBank.Identity.Api.Exceptions;
 using BasisBank.Identity.Api.Interfaces;
+using BasisBank.SharedLib.DTOs;
+using BasisBank.SharedLib.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -52,7 +53,7 @@ namespace BasisBank.Identity.Api.Controllers {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
 
             if (string.IsNullOrEmpty(userId))
-                throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized.", 401);
+                throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized.");
 
             var result = await _authService.SendOtpAsync(sendOtpReq, User);
             if (result == null)

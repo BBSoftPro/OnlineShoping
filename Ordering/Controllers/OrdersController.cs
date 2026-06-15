@@ -30,7 +30,11 @@ namespace BasisBank.Orders.Api.Controllers {
         [Authorize(Policy = "MfaRequired", Roles = "User")]
         public async Task<ActionResult<OrderDetailedResponse>> CreateOrder([FromBody] CreateOrderRequest request) {
             int customerId = GetUserId();
-            var responseData = await _ordersService.CreateOrderAsync(request, customerId);
+            string idempotencyKey = Request.Headers["Idempotency-Key"].ToString();
+            if (string.IsNullOrWhiteSpace(idempotencyKey)) {
+                throw new ApiException(ApiErrorCode.BadRequest, "Idempotency-Key header is required for creating an order.");
+            }
+            var responseData = await _ordersService.CreateOrderAsync(request, customerId, idempotencyKey);
             return Ok(new ApiResponse<OrderDetailedResponse>(responseData));
         }
 
