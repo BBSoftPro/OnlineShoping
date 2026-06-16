@@ -22,13 +22,16 @@ namespace BasisBank.Orders.Api.Services {
         }
 
         public async Task<OrderStatus> UpdateStatusAsync(int id, OrderStatus newStatus) {
+            if (!Enum.IsDefined(typeof(OrderStatus), newStatus)) {
+                throw new ApiException(ApiErrorCode.Invalidშtatus, "Invalid status");
+            }
             var order = await _context.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id);
             if (order == null)
-                throw new ApiException(ApiErrorCode.NotFound, "The Order Not Found");
+                throw new ApiException(ApiErrorCode.OrderNotFound, "The Order Not Found");
 
             var oldStatus = order.Status;
             if (oldStatus == newStatus)
-                throw new ApiException(ApiErrorCode.BadRequest, $"The Order is already in Status: {newStatus}");
+                throw new ApiException(ApiErrorCode.OrderAlreadyRegistered, $"The Order is already in Status: {newStatus}");
 
             bool isOldActive = oldStatus == OrderStatus.Pending || oldStatus == OrderStatus.Confirmed;
             bool isNewActive = newStatus == OrderStatus.Pending || newStatus == OrderStatus.Confirmed;
@@ -50,6 +53,9 @@ namespace BasisBank.Orders.Api.Services {
         }
 
         public async Task<OrderDetailedResponse> CreateOrderAsync(CreateOrderRequest request, int customerId, string idempotencyKey) {
+            if (request == null) {
+                throw new ApiException(ApiErrorCode.BadRequest, "BadRequest");
+            }
             if (!string.IsNullOrEmpty(idempotencyKey)) {
                 var existingOrder = await _context.Orders
                     .Include(o => o.Items)
@@ -73,7 +79,7 @@ namespace BasisBank.Orders.Api.Services {
 
             var productInfo = apiResponse?.Result;
             if (productInfo == null || !productInfo.Any()) {
-                throw new ApiException(ApiErrorCode.BadRequest, "Product service returned no data.");
+                throw new ApiException(ApiErrorCode.BadRequest, "BadRequest");
             }
             if (productInfo.Count != request.Items.Count)
                 throw new ApiException(ApiErrorCode.BadRequest, "Some products were not found");
@@ -90,18 +96,17 @@ namespace BasisBank.Orders.Api.Services {
             foreach (var itemInfo in productInfo) {
                 var requestItem = request.Items.FirstOrDefault(i => i.ProductId == itemInfo.ProductId);
 
-                // 2. უსაფრთხოების შემოწმება
                 if (requestItem == null) {
                     throw new ApiException(ApiErrorCode.BadRequest, $"Product {itemInfo.ProductId} not found in request.");
                 }
-
-                // 3. ფასის ვალიდაცია
+                if (requestItem.Quantity <= 0) {
+                    throw new ApiException(ApiErrorCode.InvalidQuantity, "Please Enter Quantity");
+                }
                 if (requestItem.Price != itemInfo.CurrentPrice) {
                     throw new ApiException(ApiErrorCode.PriceMismatch,
-                        $"Product {itemInfo.ProductId} price mismatch. Expected {itemInfo.CurrentPrice}, got {requestItem.Price}");
+                        $"Product With N:{itemInfo.ProductId} Price Mismatch. May be it was Changed, Please Try Again");
                 }
 
-                // 4. ნივთის დამატება
                 var orderItem = new OrderItem {
                     ProductId = itemInfo.ProductId,
                     Quantity = requestItem.Quantity,

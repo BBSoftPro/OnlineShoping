@@ -15,6 +15,8 @@
         BadRequest = 400,
         Forbidden = 403,
         NotFound = 404,
+        OrderNotFound = 1009,
+        OrderAlreadyRegistered = 1010,
         Conflict = 69,
         CreateOrderconflict = 70,
         UsernameAlreadyExists = 105,
@@ -27,6 +29,8 @@
         PhoneNumberAlreadyExists = 112,
         InvalidPhoneNumber = 113,
         IdentityDocumentRequired = 114,
-        PriceMismatch = 1005
+        PriceMismatch = 1005,
+        InvalidQuantity = 1006,
+        Invalidშtatus = 1008
     }
 }

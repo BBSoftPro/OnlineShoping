@@ -30,10 +30,8 @@ namespace BasisBank.Orders.Api.Controllers {
         [HttpPost("create-order")]
         [RequireIdempotency]
         [Authorize(Policy = "MfaRequired", Roles = "User")]
+        [ValidateNotNull]
         public async Task<ActionResult<OrderDetailedResponse>> CreateOrder([FromBody] CreateOrderRequest request) {
-            if (1 != 2) {
-                throw new ApiException(ApiErrorCode.BadRequest, "Product service returned no data.");
-            }
             int customerId = GetUserId();
             string idempotencyKey = Request.Headers["Idempotency-Key"].ToString();
             if (string.IsNullOrWhiteSpace(idempotencyKey)) {

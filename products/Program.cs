@@ -94,6 +94,7 @@ internal class Program {
         // --- 4. Controllers & API Behavior ---
         builder.Services.AddControllers(options => {
             options.Filters.Add<ApiExceptionFilter>();
+            options.Filters.Add<ValidateNotNullAttribute>();
         })
         .AddJsonOptions(options => {
             options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());

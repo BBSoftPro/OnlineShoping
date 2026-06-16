@@ -2,6 +2,7 @@ using BasisBank.Orders.Api.Data;
 using BasisBank.Orders.Api.Filters;
 using BasisBank.Orders.Api.Interfaces;
 using BasisBank.Orders.Api.Services;
+using BasisBank.SharedLib.Api.Filters;
 using BasisBank.SharedLib.DTOs;
 using BasisBank.SharedLib.Exceptions;
 using BasisBank.SharedLib.Middlewares;
@@ -87,7 +88,10 @@ builder.Services.AddAuthorization(options => {
 
 builder.Services.AddScoped<IOrdersService, OrdersService>();
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(options => {
+    options.Filters.Add<ApiExceptionFilter>();
+    options.Filters.Add<ValidateNotNullAttribute>();
+})
 .AddJsonOptions(options => {
     options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
 })
