@@ -26,6 +26,7 @@
         InvalidEmail = 111,
         PhoneNumberAlreadyExists = 112,
         InvalidPhoneNumber = 113,
-        IdentityDocumentRequired = 114
+        IdentityDocumentRequired = 114,
+        PriceMismatch = 1005
     }
 }

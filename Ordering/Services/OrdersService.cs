@@ -71,7 +71,10 @@ namespace BasisBank.Orders.Api.Services {
 
             var apiResponse = await response.Content.ReadFromJsonAsync<ApiResponse<List<ProductCheckResponse>>>();
 
-            var productInfo = apiResponse?.Result ?? new List<ProductCheckResponse>();
+            var productInfo = apiResponse?.Result;
+            if (productInfo == null || !productInfo.Any()) {
+                throw new ApiException(ApiErrorCode.BadRequest, "Product service returned no data.");
+            }
             if (productInfo.Count != request.Items.Count)
                 throw new ApiException(ApiErrorCode.BadRequest, "Some products were not found");
 
@@ -85,8 +88,26 @@ namespace BasisBank.Orders.Api.Services {
             };
 
             foreach (var itemInfo in productInfo) {
-                var requestedQty = request.Items.First(i => i.ProductId == itemInfo.ProductId).Quantity;
-                var orderItem = new OrderItem { ProductId = itemInfo.ProductId, Quantity = requestedQty, Price = itemInfo.CurrentPrice };
+                var requestItem = request.Items.FirstOrDefault(i => i.ProductId == itemInfo.ProductId);
+
+                // 2. უსაფრთხოების შემოწმება
+                if (requestItem == null) {
+                    throw new ApiException(ApiErrorCode.BadRequest, $"Product {itemInfo.ProductId} not found in request.");
+                }
+
+                // 3. ფასის ვალიდაცია
+                if (requestItem.Price != itemInfo.CurrentPrice) {
+                    throw new ApiException(ApiErrorCode.PriceMismatch,
+                        $"Product {itemInfo.ProductId} price mismatch. Expected {itemInfo.CurrentPrice}, got {requestItem.Price}");
+                }
+
+                // 4. ნივთის დამატება
+                var orderItem = new OrderItem {
+                    ProductId = itemInfo.ProductId,
+                    Quantity = requestItem.Quantity,
+                    Price = itemInfo.CurrentPrice
+                };
+
                 newOrder.Items.Add(orderItem);
                 newOrder.TotalPrice += (orderItem.Price * orderItem.Quantity);
             }
@@ -120,7 +141,7 @@ namespace BasisBank.Orders.Api.Services {
             }
 
             var orders = await query
-                .OrderByDescending(o => o.OrderDate)
+                .OrderBy(o => o.OrderDate)
                 .Skip((queryDto.PageNumber - 1) * queryDto.PageSize)
                 .Take(queryDto.PageSize)
                 .ToListAsync();

@@ -107,6 +107,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c => {
     c.SwaggerDoc("v1", new OpenApiInfo { Title = "Orders API", Version = "v1" });
 
+
     c.OperationFilter<IdempotencyKeyHeaderFilter>();
 
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme {
@@ -117,13 +118,21 @@ builder.Services.AddSwaggerGen(c => {
         Scheme = "bearer",
         BearerFormat = "JWT"
     });
+    c.AddSecurityDefinition("X-Secret-Key", new OpenApiSecurityScheme {
+        Name = "X-Secret-Key",
+        Type = SecuritySchemeType.ApiKey,
+        In = ParameterLocation.Header,
+        Description = "შეიყვანე შენი ServiceSecretKey"
+    });
 
     c.AddSecurityRequirement(new OpenApiSecurityRequirement {
         {
-            new OpenApiSecurityScheme {
-                Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
-            },
-            Array.Empty<string>()
+            new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" } },
+            new string[] {}
+        },
+        {
+            new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "X-Secret-Key" } },
+            new string[] {}
         }
     });
 });
@@ -134,15 +143,17 @@ if (string.IsNullOrEmpty(ProductApiUrl)) {
     throw new Exception("Product API-ს მისამართი appsettings.json-ში ვერ მოიძებნა!");
 }
 
-// 4. დავარეგისტრიროთ კლიენტი ამ მისამართით
-builder.Services.AddHttpClient("ProductService", client => {
-    client.BaseAddress = new Uri(ProductApiUrl);
-});
+builder.Services.AddHttpClient("ProductService", (serviceProvider, client) => {
+    var config = serviceProvider.GetRequiredService<IConfiguration>();
+    var secretKey = config["ServiceSecretKey"];
 
+    client.BaseAddress = new Uri(ProductApiUrl);
+    client.DefaultRequestHeaders.Add("X-Secret-Key", secretKey);
+});
 var app = builder.Build();
 
+app.UseSecretKeyMiddleware();
 app.UseMiddleware<ExceptionMiddleware>();
-
 app.UseHttpsRedirection();
 
 app.UseAuthentication();

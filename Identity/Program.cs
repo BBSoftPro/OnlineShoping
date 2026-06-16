@@ -118,9 +118,9 @@ builder.Services.AddControllers(options => {
 
 builder.Services.AddEndpointsApiExplorer();
 
-// --- 5. Swagger Configuration ---
 builder.Services.AddSwaggerGen(c => {
     c.SwaggerDoc("v1", new OpenApiInfo { Title = "BasisBank Identity API", Version = "v1" });
+
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme {
         Name = "Authorization",
         Type = SecuritySchemeType.Http,
@@ -129,11 +129,21 @@ builder.Services.AddSwaggerGen(c => {
         In = ParameterLocation.Header,
         Description = "შეიყვანეთ ტოკენი ასე: {your_token}"
     });
+
+    c.AddSecurityDefinition("X-Secret-Key", new OpenApiSecurityScheme {
+        Name = "X-Secret-Key",
+        Type = SecuritySchemeType.ApiKey,
+        In = ParameterLocation.Header,
+        Description = "შეიყვანე შენი ServiceSecretKey"
+    });
+
     c.AddSecurityRequirement(new OpenApiSecurityRequirement {
         {
-            new OpenApiSecurityScheme {
-                Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
-            },
+            new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" } },
+            new string[] {}
+        },
+        {
+            new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "X-Secret-Key" } },
             new string[] {}
         }
     });
@@ -146,6 +156,7 @@ if (app.Environment.IsDevelopment()) {
     app.UseSwaggerUI();
 }
 
+app.UseSecretKeyMiddleware();
 app.UseMiddleware<ExceptionMiddleware>();
 app.UseHttpsRedirection();
 

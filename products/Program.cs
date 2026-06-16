@@ -131,19 +131,31 @@ internal class Program {
                 Scheme = "bearer",
                 BearerFormat = "JWT"
             });
-            c.AddSecurityRequirement(new OpenApiSecurityRequirement {
-                {
-                    new OpenApiSecurityScheme {
-                        Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
-                    },
-                    Array.Empty<string>()
-                }
+            c.AddSecurityDefinition("X-Secret-Key", new OpenApiSecurityScheme {
+                Name = "X-Secret-Key",
+                Type = SecuritySchemeType.ApiKey,
+                In = ParameterLocation.Header,
+                Description = "შეიყვანე შენი ServiceSecretKey"
             });
+
+            c.AddSecurityRequirement(new OpenApiSecurityRequirement {
+        {
+            new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" } },
+            new string[] {}
+        },
+        {
+            new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "X-Secret-Key" } },
+            new string[] {}
+        }
+    });
         });
 
         var app = builder.Build();
+
+        app.UseSecretKeyMiddleware();
         app.UseMiddleware<ExceptionMiddleware>();
         app.UseHttpsRedirection();
+
         app.UseAuthentication();
 
         // აი ასე გადავცემთ პარამეტრებს! .NET-ი იპოვის სწორ კონსტრუქტორს
@@ -168,8 +180,6 @@ internal class Program {
             app.UseSwaggerUI();
         }
 
-        app.MapControllers();
-        app.UseAuthorization();
         app.MapControllers();
         app.Run();
     }
