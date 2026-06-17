@@ -14,10 +14,8 @@ namespace BasisBank.Identity.Api.Data {
         protected override void OnModelCreating(ModelBuilder builder) {
             base.OnModelCreating(builder);
 
-            // ქართული ენის მხარდაჭერა და სორტირება
             builder.UseCollation("Georgian_Modern_Sort_CI_AS");
 
-            // Identity ცხრილების სახელების მოდიფიკაცია
             builder.Entity<ApplicationUser>(entity => { entity.ToTable(name: "Users"); });
             builder.Entity<IdentityRole<int>>(entity => { entity.ToTable(name: "Roles"); });
             builder.Entity<IdentityUserRole<int>>(entity => { entity.ToTable("UserRoles"); });
@@ -32,12 +30,11 @@ namespace BasisBank.Identity.Api.Data {
                       .HasForeignKey(d => d.UserId)
                       .OnDelete(DeleteBehavior.Cascade);
             });
-            // AuthTicket ცხრილის კონფიგურაცია
+
             builder.Entity<AuthTicket>(entity => {
                 entity.ToTable("AuthTickets");
                 entity.HasKey(e => e.Id);
 
-                // HashedOtp-სთვის გამოვყოთ საკმარისი ადგილი (Base64 HMACSHA256-ისთვის)
                 entity.Property(e => e.HashedOtp)
                     .IsRequired()
                     .HasMaxLength(500);
@@ -49,7 +46,6 @@ namespace BasisBank.Identity.Api.Data {
                 entity.Property(e => e.UserId)
                     .IsRequired();
 
-                // ინდექსი UserId-ზე ძებნის დასაჩქარებლად
                 entity.HasIndex(e => e.UserId);
             });
         }

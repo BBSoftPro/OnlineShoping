@@ -21,7 +21,7 @@ namespace BasisBank.Identity.Api.Controllers {
         [HttpPost("logout")]
         public async Task<IActionResult> Logout([FromBody] RefreshTokenReq? req) {
             await _authService.LogoutAsync(req);
-            return Ok(new { message = "სისტემიდან გამოსვლა წარმატებულია." });
+            return Ok(new { message = "success" });
         }
 
         [HttpPost("refresh-token")]

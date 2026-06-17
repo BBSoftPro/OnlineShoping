@@ -71,7 +71,7 @@ namespace BasisBank.Orders.Api.Controllers {
         private int GetUserId() {
             var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             if (string.IsNullOrEmpty(userIdClaim))
-                throw new ApiException(ApiErrorCode.Unauthorized, "მომხმარებლის იდენტიფიკაცია ვერ მოხერხდა");
+                throw new ApiException(ApiErrorCode.Unauthorized, "Unauthorized");
             return int.Parse(userIdClaim);
         }
     }

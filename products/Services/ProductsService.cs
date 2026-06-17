@@ -9,11 +9,9 @@ using Microsoft.EntityFrameworkCore;
 namespace BasisBank.ProductCatalog.Api.Services {
     public class ProductsService : IProductsService {
         private readonly CatalogDbContext _context;
-        private readonly ILogger<ProductsService> _logger;
 
         public ProductsService(CatalogDbContext context, ILogger<ProductsService> logger) {
             _context = context;
-            _logger = logger;
         }
 
         public async Task<PaginatedProductResponse> GetProductsAsync(string? name, int page, int pageSize) {
@@ -45,7 +43,7 @@ namespace BasisBank.ProductCatalog.Api.Services {
         public async Task<ProductResponse> GetProductByIdAsync(int id) {
             var product = await _context.Products.FindAsync(id);
             if (product == null)
-                throw new ApiException(ApiErrorCode.NotFound, $"პროდუქტი ID-ით {id} ვერ მოიძებნა");
+                throw new ApiException(ApiErrorCode.ProductNotFound, $"Product Not Found With ID: {id}");
 
             return ProductResponse.FromEntity(product);
         }
@@ -59,11 +57,11 @@ namespace BasisBank.ProductCatalog.Api.Services {
 
             if (pod.Any()) {
                 if (pod.Any(d => d.Name == request.Name)) {
-                    throw new ApiException(ApiErrorCode.Conflict, $"პროდუქტი დასახელებით '{request.Name}' უკვე არსებობს კატალოგში");
+                    throw new ApiException(ApiErrorCode.ProductAlreadyRegistered, $"The Product '{request.Name}' is already Registried");
                 }
 
                 if (pod.Any(d => d.SKU == request.SKU)) {
-                    throw new ApiException(ApiErrorCode.Conflict, $"პროდუქტი SKU-თი '{request.SKU}' უკვე არსებობს");
+                    throw new ApiException(ApiErrorCode.ProductAlreadyRegistered, $"The Product '{request.SKU}' is already Registried");
                 }
             }
 
@@ -83,15 +81,15 @@ namespace BasisBank.ProductCatalog.Api.Services {
 
         public async Task UpdateProductAsync(int id, ProductUpdateRequest request) {
             if (id != request.Id)
-                throw new ApiException(ApiErrorCode.BadRequest, "ID-ები არ ემთხვევა");
+                throw new ApiException(ApiErrorCode.BadRequest, "BadRequest");
 
             var existingProduct = await _context.Products.FindAsync(id);
             if (existingProduct == null)
-                throw new ApiException(ApiErrorCode.NotFound, $"პროდუქტი ID-ით {id} ვერ მოიძებნა");
+                throw new ApiException(ApiErrorCode.ProductNotFound, $"Product Not Found With ID: {id}");
 
             var skuExists = await _context.Products.AnyAsync(p => p.SKU == request.SKU && p.Id != id);
             if (skuExists)
-                throw new ApiException(ApiErrorCode.Conflict, "ეს SKU უკვე გამოყენებულია სხვა პროდუქტის მიერ");
+                    throw new ApiException(ApiErrorCode.ProductAlreadyRegistered, $"The Product '{request.SKU}' is already Registried");
 
             existingProduct.SKU = request.SKU;
             existingProduct.Price = request.Price;
@@ -113,18 +111,18 @@ namespace BasisBank.ProductCatalog.Api.Services {
                 .Select(p => {
                     var requestedQty = requestedItems.First(ri => ri.ProductId == p.Id).Quantity;
                     bool isAvailable = p.StockQuantity >= requestedQty;
-                    return new ProductCheckResponse(p.Id, isAvailable, p.Price, isAvailable ? "OK" : "არასაკმარისი მარაგი");
+                    return new ProductCheckResponse(p.Id, isAvailable, p.Price, isAvailable ? "OK" : "Insufficient stock");
                 })
                 .ToList();
         }
 
         public async Task<object> IncreaseStockAsync(int id, int quantity) {
             if (quantity <= 0)
-                throw new ApiException(ApiErrorCode.BadRequest, "რაოდენობა უნდა იყოს 0-ზე მეტი");
+                throw new ApiException(ApiErrorCode.BadRequest, "BadRequest");
 
             var product = await _context.Products.FindAsync(id);
             if (product == null)
-                throw new ApiException(ApiErrorCode.NotFound, "პროდუქტი ვერ მოიძებნა");
+                throw new ApiException(ApiErrorCode.ProductNotFound, $"Product Not Found With ID: {id}");
 
             product.StockQuantity += quantity;
 
@@ -139,31 +137,27 @@ namespace BasisBank.ProductCatalog.Api.Services {
 
         public async Task<object> DecreaseStockAsync(int id, int quantity) {
             if (quantity <= 0)
-                throw new ApiException(ApiErrorCode.BadRequest, "რაოდენობა უნდა იყოს 0-ზე მეტი");
+                throw new ApiException(ApiErrorCode.BadRequest, "BadRequest");
 
             var affectedRows = await _context.Database.ExecuteSqlRawAsync(
                 "UPDATE Products SET StockQuantity = StockQuantity - {0} WHERE Id = {1} AND IsActive = 1 AND StockQuantity >= {0}",
                 quantity, id);
 
             if (affectedRows == 0) {
-                // თუ არცერთი სვეტი არ შეიცვალა, ვამოწმებთ მიზეზს
                 var prod = await _context.Products.FindAsync(id);
                 if (prod == null || !prod.IsActive)
-                    throw new ApiException(ApiErrorCode.NotFound, "პროდუქტი ვერ მოიძებნა ან არააქტიურია");
-
-                _logger.LogWarning($"უარი მარაგის შემცირებაზე (Race Condition დაცვა). პროდუქტი: {id}, მოთხოვნა: {quantity}, ნაშთი: {prod.StockQuantity}");
-                throw new ApiException(ApiErrorCode.Conflict, $"არასაკმარისი მარაგი. დარჩენილია {prod.StockQuantity}");
+                    throw new ApiException(ApiErrorCode.ProductNotFound, $"Product Not Found With ID: {id}");
             }
 
             var updatedProduct = await _context.Products.FindAsync(id);
+
             if (updatedProduct!.StockQuantity == 0) {
                 updatedProduct.IsActive = false;
                 await _context.SaveChangesAsync();
-                _logger.LogInformation($"პროდუქტი (ID: {id}) ავტომატურად დეაქტიურებულია მარაგის ამოწურვის გამო.");
             }
 
             return new {
-                message = "მარაგი განახლდა",
+                message = "Stock has been updated",
                 remainingStock = updatedProduct.StockQuantity,
                 status = updatedProduct.IsActive ? "Active" : "Deactivated"
             };

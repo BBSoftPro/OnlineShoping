@@ -9,14 +9,18 @@
         ValidationError = 6,
         IncorrectUserOrPassword = 99,
         InternalServerError = 500,
+        RestorStockError = 101,
         OtpExpired = 103,
         InvalidOtp = 104,
         Unauthorized = 401,
         BadRequest = 400,
         Forbidden = 403,
         NotFound = 404,
-        OrderNotFound = 1009,
-        OrderAlreadyRegistered = 1010,
+        ProductNotFound = 1009,
+        OrderNotFound = 1055,
+        OrderAlreadyRegistered = 1011,
+        ProductAlreadyRegistered = 1010,
+        InsufficientStock = 1012,
         Conflict = 69,
         CreateOrderconflict = 70,
         UsernameAlreadyExists = 105,
@@ -31,6 +35,7 @@
         IdentityDocumentRequired = 114,
         PriceMismatch = 1005,
         InvalidQuantity = 1006,
-        Invalidშtatus = 1008
+        Invalidშtatus = 1008,
+        CancellationError = 1077
     }
 }
