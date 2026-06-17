@@ -4,6 +4,7 @@ using BasisBank.Orders.Api.Entities;
 using BasisBank.Orders.Api.Interfaces;
 using BasisBank.SharedLib.DTOs;
 using BasisBank.SharedLib.Exceptions;
+using BasisBank.SharedLib.Filters;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
@@ -27,7 +28,9 @@ namespace BasisBank.Orders.Api.Controllers {
         }
 
         [HttpPost("create-order")]
+        [RequireIdempotency]
         [Authorize(Policy = "MfaRequired", Roles = "User")]
+        [ValidateNotNull]
         public async Task<ActionResult<OrderDetailedResponse>> CreateOrder([FromBody] CreateOrderRequest request) {
             int customerId = GetUserId();
             string idempotencyKey = Request.Headers["Idempotency-Key"].ToString();
@@ -40,7 +43,7 @@ namespace BasisBank.Orders.Api.Controllers {
 
         [HttpGet]
         [Authorize(Roles = "User,Admin")]
-        public async Task<ActionResult<ApiResponse<List<OrderDetailedResponse>>>> GetMyOrders([FromQuery] OrderQueryRequest queryDto) {
+        public async Task<ActionResult<ApiResponse<List<OrderDetailedResponse>>>> GetOrders([FromQuery] OrderQueryRequest queryDto) {
             int customerId = GetUserId();
             bool isAdmin = User.IsInRole("Admin");
 

@@ -2,6 +2,7 @@ using BasisBank.Orders.Api.Data;
 using BasisBank.Orders.Api.Filters;
 using BasisBank.Orders.Api.Interfaces;
 using BasisBank.Orders.Api.Services;
+using BasisBank.SharedLib.Api.Filters;
 using BasisBank.SharedLib.DTOs;
 using BasisBank.SharedLib.Exceptions;
 using BasisBank.SharedLib.Middlewares;
@@ -87,7 +88,10 @@ builder.Services.AddAuthorization(options => {
 
 builder.Services.AddScoped<IOrdersService, OrdersService>();
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(options => {
+    options.Filters.Add<ApiExceptionFilter>();
+    options.Filters.Add<ValidateNotNullAttribute>();
+})
 .AddJsonOptions(options => {
     options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
 })
@@ -107,6 +111,7 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c => {
     c.SwaggerDoc("v1", new OpenApiInfo { Title = "Orders API", Version = "v1" });
 
+
     c.OperationFilter<IdempotencyKeyHeaderFilter>();
 
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme {
@@ -117,13 +122,21 @@ builder.Services.AddSwaggerGen(c => {
         Scheme = "bearer",
         BearerFormat = "JWT"
     });
+    c.AddSecurityDefinition("X-Secret-Key", new OpenApiSecurityScheme {
+        Name = "X-Secret-Key",
+        Type = SecuritySchemeType.ApiKey,
+        In = ParameterLocation.Header,
+        Description = "შეიყვანე შენი ServiceSecretKey"
+    });
 
     c.AddSecurityRequirement(new OpenApiSecurityRequirement {
         {
-            new OpenApiSecurityScheme {
-                Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
-            },
-            Array.Empty<string>()
+            new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" } },
+            new string[] {}
+        },
+        {
+            new OpenApiSecurityScheme { Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "X-Secret-Key" } },
+            new string[] {}
         }
     });
 });
@@ -134,15 +147,17 @@ if (string.IsNullOrEmpty(ProductApiUrl)) {
     throw new Exception("Product API-ს მისამართი appsettings.json-ში ვერ მოიძებნა!");
 }
 
-// 4. დავარეგისტრიროთ კლიენტი ამ მისამართით
-builder.Services.AddHttpClient("ProductService", client => {
-    client.BaseAddress = new Uri(ProductApiUrl);
-});
+builder.Services.AddHttpClient("ProductService", (serviceProvider, client) => {
+    var config = serviceProvider.GetRequiredService<IConfiguration>();
+    var secretKey = config["ServiceSecretKey"];
 
+    client.BaseAddress = new Uri(ProductApiUrl);
+    client.DefaultRequestHeaders.Add("X-Secret-Key", secretKey);
+});
 var app = builder.Build();
 
+app.UseSecretKeyMiddleware();
 app.UseMiddleware<ExceptionMiddleware>();
-
 app.UseHttpsRedirection();
 
 app.UseAuthentication();

@@ -22,13 +22,16 @@ namespace BasisBank.Orders.Api.Services {
         }
 
         public async Task<OrderStatus> UpdateStatusAsync(int id, OrderStatus newStatus) {
+            if (!Enum.IsDefined(typeof(OrderStatus), newStatus)) {
+                throw new ApiException(ApiErrorCode.Invalidშtatus, "Invalid status");
+            }
             var order = await _context.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id);
             if (order == null)
-                throw new ApiException(ApiErrorCode.NotFound, "The Order Not Found");
+                throw new ApiException(ApiErrorCode.OrderNotFound, "The Order Not Found");
 
             var oldStatus = order.Status;
             if (oldStatus == newStatus)
-                throw new ApiException(ApiErrorCode.BadRequest, $"The Order is already in Status: {newStatus}");
+                throw new ApiException(ApiErrorCode.OrderAlreadyRegistered, $"The Order is already in Status: {newStatus}");
 
             bool isOldActive = oldStatus == OrderStatus.Pending || oldStatus == OrderStatus.Confirmed;
             bool isNewActive = newStatus == OrderStatus.Pending || newStatus == OrderStatus.Confirmed;
@@ -50,6 +53,9 @@ namespace BasisBank.Orders.Api.Services {
         }
 
         public async Task<OrderDetailedResponse> CreateOrderAsync(CreateOrderRequest request, int customerId, string idempotencyKey) {
+            if (request == null) {
+                throw new ApiException(ApiErrorCode.BadRequest, "BadRequest");
+            }
             if (!string.IsNullOrEmpty(idempotencyKey)) {
                 var existingOrder = await _context.Orders
                     .Include(o => o.Items)
@@ -71,7 +77,10 @@ namespace BasisBank.Orders.Api.Services {
 
             var apiResponse = await response.Content.ReadFromJsonAsync<ApiResponse<List<ProductCheckResponse>>>();
 
-            var productInfo = apiResponse?.Result ?? new List<ProductCheckResponse>();
+            var productInfo = apiResponse?.Result;
+            if (productInfo == null || !productInfo.Any()) {
+                throw new ApiException(ApiErrorCode.BadRequest, "BadRequest");
+            }
             if (productInfo.Count != request.Items.Count)
                 throw new ApiException(ApiErrorCode.BadRequest, "Some products were not found");
 
@@ -85,8 +94,25 @@ namespace BasisBank.Orders.Api.Services {
             };
 
             foreach (var itemInfo in productInfo) {
-                var requestedQty = request.Items.First(i => i.ProductId == itemInfo.ProductId).Quantity;
-                var orderItem = new OrderItem { ProductId = itemInfo.ProductId, Quantity = requestedQty, Price = itemInfo.CurrentPrice };
+                var requestItem = request.Items.FirstOrDefault(i => i.ProductId == itemInfo.ProductId);
+
+                if (requestItem == null) {
+                    throw new ApiException(ApiErrorCode.BadRequest, $"Product {itemInfo.ProductId} not found in request.");
+                }
+                if (requestItem.Quantity <= 0) {
+                    throw new ApiException(ApiErrorCode.InvalidQuantity, "Please Enter Quantity");
+                }
+                if (requestItem.Price != itemInfo.CurrentPrice) {
+                    throw new ApiException(ApiErrorCode.PriceMismatch,
+                        $"Product With N:{itemInfo.ProductId} Price Mismatch. May be it was Changed, Please Try Again");
+                }
+
+                var orderItem = new OrderItem {
+                    ProductId = itemInfo.ProductId,
+                    Quantity = requestItem.Quantity,
+                    Price = itemInfo.CurrentPrice
+                };
+
                 newOrder.Items.Add(orderItem);
                 newOrder.TotalPrice += (orderItem.Price * orderItem.Quantity);
             }
@@ -120,7 +146,7 @@ namespace BasisBank.Orders.Api.Services {
             }
 
             var orders = await query
-                .OrderByDescending(o => o.OrderDate)
+                .OrderBy(o => o.OrderDate)
                 .Skip((queryDto.PageNumber - 1) * queryDto.PageSize)
                 .Take(queryDto.PageSize)
                 .ToListAsync();
