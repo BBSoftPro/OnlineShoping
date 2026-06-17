@@ -128,14 +128,14 @@ builder.Services.AddSwaggerGen(c => {
         Scheme = "Bearer",
         BearerFormat = "JWT",
         In = ParameterLocation.Header,
-        Description = "შეიყვანეთ ტოკენი ასე: {your_token}"
+        Description = "Enter the token like this: {your_token}"
     });
 
     c.AddSecurityDefinition("X-Secret-Key", new OpenApiSecurityScheme {
         Name = "X-Secret-Key",
         Type = SecuritySchemeType.ApiKey,
         In = ParameterLocation.Header,
-        Description = "შეიყვანე შენი ServiceSecretKey"
+        Description = "Enter your ServiceSecretKey."
     });
 
     c.AddSecurityRequirement(new OpenApiSecurityRequirement {

@@ -1,7 +1,9 @@
-﻿using BasisBank.ProductCatalog.Api.Data;
+﻿using Azure.Core;
+using BasisBank.ProductCatalog.Api.Data;
 using BasisBank.ProductCatalog.Api.DTOs.Requests;
 using BasisBank.ProductCatalog.Api.DTOs.Responses;
 using BasisBank.ProductCatalog.Api.Entities;
+using BasisBank.SharedLib.Exceptions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,17 +13,15 @@ namespace BasisBank.ProductCatalog.Api.Controllers;
 [Route("api/dev")]
 public class DevProductController : ControllerBase {
     private readonly CatalogDbContext _context;
-    private readonly ILogger<DevProductController> _logger;
 
-    public DevProductController(CatalogDbContext context, ILogger<DevProductController> logger) {
+    public DevProductController(CatalogDbContext context) {
         _context = context;
-        _logger = logger;
     }
 
     [HttpPost("addList")]
     public async Task<ActionResult<List<ProductResponse>>> CreateProducts(List<ProductCreateRequest> requests) {
         if (requests == null || !requests.Any()) {
-            return BadRequest(new { message = "პროდუქტების სია ცარიელია." });
+            throw new ApiException(ApiErrorCode.BadRequest, "BadRequest");
         }
 
         var incomingSkus = requests.Select(r => r.SKU).ToList();
@@ -31,12 +31,8 @@ public class DevProductController : ControllerBase {
             .Select(p => p.SKU)
             .ToListAsync();
 
-        if (existingSkus.Any()) {
-            return Conflict(new {
-                message = "შემდეგი SKU-ს მქონე პროდუქტები უკვე არსებობს ბაზაში",
-                duplicates = existingSkus
-            });
-        }
+        if (existingSkus.Any()) throw new ApiException(ApiErrorCode.ProductAlreadyRegistered, $"The Product '{existingSkus}' is already Registried");
+
 
         var productsToAdd = requests.Select(request => new Product {
             Name = request.Name,

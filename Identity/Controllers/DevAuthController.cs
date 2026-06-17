@@ -7,11 +7,9 @@ namespace BasisBank.Identity.Api.Controllers {
     [Route("api/dev")]
     public class DevAuthController : ControllerBase {
         private readonly IAuthService _authService;
-        private readonly ILogger<DevAuthController> _logger;
 
-        public DevAuthController(IAuthService authService, ILogger<DevAuthController> logger) {
+        public DevAuthController(IAuthService authService) {
             _authService = authService;
-            _logger = logger;
         }
 
         [HttpPost("token")]
@@ -24,7 +22,6 @@ namespace BasisBank.Identity.Api.Controllers {
                 return Ok(new { accessToken = token });
             }
             catch (Exception ex) {
-                _logger.LogWarning(ex, "Dev token generation failed");
                 return BadRequest(new { error = ex.Message });
             }
         }

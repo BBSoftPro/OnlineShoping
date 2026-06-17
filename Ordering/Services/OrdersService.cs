@@ -62,7 +62,7 @@ namespace BasisBank.Orders.Api.Services {
                     .FirstOrDefaultAsync(o => o.IdempotencyKey == idempotencyKey && o.CustomerId == customerId);
 
                 if (existingOrder != null) {
-                    throw new ApiException(ApiErrorCode.CreateOrderconflict, $"შეკვეთა უკვე მიღებული (შეკვეთის # {existingOrder.Id}).");
+                    throw new ApiException(ApiErrorCode.CreateOrderconflict, $"Order is Already Registried (Order Id # {existingOrder.Id}).");
                 }
             }
 
@@ -169,14 +169,14 @@ namespace BasisBank.Orders.Api.Services {
         public async Task<string> CancelOrderByUserAsync(int id, int customerId) {
             var order = await _context.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id && o.CustomerId == customerId);
             if (order == null)
-                throw new ApiException(ApiErrorCode.NotFound, "შეკვეთა ვერ მოიძებნა");
+                throw new ApiException(ApiErrorCode.NotFound, "Order not found");
 
             if (order.Status != OrderStatus.Pending) {
-                throw new ApiException(ApiErrorCode.BadRequest, "გაუქმება დასაშვებია მხოლოდ Pending სტატუსის შეკვეთებისთვის.");
+                throw new ApiException(ApiErrorCode.CancellationError, "Cancellation is not possible..");
             }
 
             if (!await RestoreStockAsync(order))
-                throw new ApiException(ApiErrorCode.InternalServerError, "მარაგის აღდგენისას მოხდა შეცდომა");
+                throw new ApiException(ApiErrorCode.RestorStockError, "Failed to restore stock");
 
             order.Status = OrderStatus.Cancelled;
             await _context.SaveChangesAsync();

@@ -126,7 +126,7 @@ builder.Services.AddSwaggerGen(c => {
         Name = "X-Secret-Key",
         Type = SecuritySchemeType.ApiKey,
         In = ParameterLocation.Header,
-        Description = "შეიყვანე შენი ServiceSecretKey"
+        Description = "Enter your ServiceSecretKey."
     });
 
     c.AddSecurityRequirement(new OpenApiSecurityRequirement {
@@ -144,7 +144,7 @@ builder.Services.AddSwaggerGen(c => {
 var ProductApiUrl = builder.Configuration.GetSection("ServiceUrls:ProductApi").Value;
 
 if (string.IsNullOrEmpty(ProductApiUrl)) {
-    throw new Exception("Product API-ს მისამართი appsettings.json-ში ვერ მოიძებნა!");
+    throw new Exception("Product API address not found in appsettings.json!");
 }
 
 builder.Services.AddHttpClient("ProductService", (serviceProvider, client) => {
