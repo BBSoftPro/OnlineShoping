@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Data.SqlClient;
 using Serilog;
 using Serilog.Events;
@@ -10,6 +11,12 @@ using System.Data;
 namespace BasisBank.SharedLib.Logging {
     public static class SerilogExtensions {
         public static void ConfigureSharedSerilog(this WebApplicationBuilder builder, string serviceName) {
+            if (builder.Environment.IsEnvironment("Testing")) {
+                Log.Logger = new LoggerConfiguration().WriteTo.Console().CreateLogger();
+                builder.Host.UseSerilog();
+                return;
+            }
+
             // 1. ამოვიღოთ კონექშენ სტრინგი
             var monitoringConn = builder.Configuration.GetConnectionString("MonitoringConnection")
                                  ?? "Server=.;Database=Monitoring_DB;Trusted_Connection=True;TrustServerCertificate=True;";
