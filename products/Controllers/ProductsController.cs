@@ -56,7 +56,7 @@ namespace BasisBank.ProductCatalog.Api.Controllers {
         }
 
         [HttpPut("{id}/increase-stock")]
-        [Authorize(Roles = "User,Admin")]
+        [Authorize(Policy = "InventoryWrite")]
         public async Task<ActionResult<ApiResponse<bool>>> IncreaseStock(int id, [FromQuery] int quantity) {
             await _productsService.IncreaseStockAsync(id, quantity);
             var response = new ApiResponse<bool>(result: true, errorCode: 200);
@@ -64,7 +64,7 @@ namespace BasisBank.ProductCatalog.Api.Controllers {
         }
 
         [HttpPut("{id}/decrease-stock")]
-        [Authorize(Roles = "User,Admin")]
+        [Authorize(Policy = "InventoryWrite")]
         public async Task<ActionResult<ApiResponse<bool>>> DecreaseStock(int id, [FromQuery] int quantity) {
             await _productsService.DecreaseStockAsync(id, quantity);
             var response = new ApiResponse<bool>(result: true, errorCode: 200);

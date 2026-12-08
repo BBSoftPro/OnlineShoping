@@ -30,6 +30,7 @@ internal class Program {
         }
 
         var key = Encoding.UTF8.GetBytes(jwtSettings["Key"] ?? throw new Exception("Jwt:Key missing"));
+        var inventoryKey = Encoding.UTF8.GetBytes(builder.Configuration["InventoryAuth:SigningKey"] ?? jwtSettings["Key"]!);
 
         builder.Services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -75,6 +76,18 @@ internal class Program {
                         await context.Response.WriteAsJsonAsync(apiResponse);
                     }
                 };
+            })
+            .AddJwtBearer("InventoryService", options => {
+                options.TokenValidationParameters = new TokenValidationParameters {
+                    ValidateIssuerSigningKey = true,
+                    IssuerSigningKey = new SymmetricSecurityKey(inventoryKey),
+                    ValidateIssuer = true,
+                    ValidIssuer = "OrderingService",
+                    ValidateAudience = true,
+                    ValidAudience = "ProductCatalogInventory",
+                    ValidateLifetime = true,
+                    ClockSkew = TimeSpan.Zero
+                };
             });
         builder.Services.AddScoped<IProductsService, ProductsService>();
         builder.Services.AddControllers(options => {
@@ -95,6 +108,10 @@ internal class Program {
         });
 
         builder.Services.AddAuthorization(options => {
+            options.AddPolicy("InventoryWrite", policy =>
+                policy.AddAuthenticationSchemes("InventoryService")
+                    .RequireAuthenticatedUser()
+                    .RequireClaim("scope", "inventory.write"));
             options.AddPolicy("MfaRequired", policy =>
                 policy.RequireAssertion(context =>
                     context.User.HasClaim(c =>
@@ -148,15 +165,6 @@ internal class Program {
 
         app.UseAuthorization();
 
-        app.Use(async (ctx, next) => {
-            var user = ctx.User;
-            if (user?.Identity?.IsAuthenticated == true) {
-                var claims = user.Claims.Select(c => $"{c.Type}={c.Value}");
-                var authHeader = ctx.Request.Headers["Authorization"].FirstOrDefault() ?? "";
-                Console.WriteLine($"[DEBUG] Path={ctx.Request.Path} Authorization='{authHeader}' Claims: {string.Join("; ", claims)}");
-            }
-            await next();
-        });
 
         if (app.Environment.IsDevelopment()) {
             app.UseSwagger();

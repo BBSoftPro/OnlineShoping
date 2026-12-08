@@ -6,6 +6,7 @@ using BasisBank.Orders.Api.Interfaces;
 using BasisBank.SharedLib.DTOs;
 using BasisBank.SharedLib.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using System.Net.Http.Headers;
 
 namespace BasisBank.Orders.Api.Services {
     public class OrdersService : IOrdersService {
@@ -13,12 +14,14 @@ namespace BasisBank.Orders.Api.Services {
         private readonly IHttpContextAccessor _httpContextAccessor;
         private readonly OrdersDbContext _context;
         private readonly ILogger<OrdersService> _logger;
+        private readonly InventoryTokenService _inventoryTokenService;
 
-        public OrdersService(IHttpClientFactory httpClientFactory, IHttpContextAccessor httpContextAccessor, OrdersDbContext context, ILogger<OrdersService> logger) {
+        public OrdersService(IHttpClientFactory httpClientFactory, IHttpContextAccessor httpContextAccessor, OrdersDbContext context, ILogger<OrdersService> logger, InventoryTokenService inventoryTokenService) {
             _httpClientFactory = httpClientFactory;
             _httpContextAccessor = httpContextAccessor;
             _context = context;
             _logger = logger;
+            _inventoryTokenService = inventoryTokenService;
         }
 
         public async Task<OrderStatus> UpdateStatusAsync(int id, OrderStatus newStatus) {
@@ -191,7 +194,7 @@ namespace BasisBank.Orders.Api.Services {
 
         private async Task<bool> RestoreStockAsync(Order order) {
             var client = _httpClientFactory.CreateClient("ProductService");
-            AttachToken(client);
+            AttachInventoryToken(client);
             foreach (var item in order.Items) {
                 var res = await client.PutAsync($"products/{item.ProductId}/increase-stock?quantity={item.Quantity}", null);
                 if (!res.IsSuccessStatusCode)
@@ -202,7 +205,7 @@ namespace BasisBank.Orders.Api.Services {
 
         private async Task<bool> DecreaseStockAsync(Order order) {
             var client = _httpClientFactory.CreateClient("ProductService");
-            AttachToken(client);
+            AttachInventoryToken(client);
             var decreased = new List<OrderItem>();
             foreach (var item in order.Items) {
                 var res = await client.PutAsync($"products/{item.ProductId}/decrease-stock?quantity={item.Quantity}", null);
@@ -220,6 +223,11 @@ namespace BasisBank.Orders.Api.Services {
                 try { await client.PutAsync($"products/{item.ProductId}/increase-stock?quantity={item.Quantity}", null); }
                 catch (Exception ex) { _logger.LogCritical(ex, "Rollback failed for product {ProductId}", item.ProductId); }
             }
+        }
+
+        private void AttachInventoryToken(HttpClient client) {
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", _inventoryTokenService.CreateToken());
         }
     }
 }
