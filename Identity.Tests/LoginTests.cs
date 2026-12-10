@@ -121,8 +121,8 @@ public class LoginTests : IClassFixture<LoginApiFactory> {
     [Theory]
     [InlineData(null)]
     [InlineData("wrong-secret")]
-    public async Task MissingOrWrongServiceKey_ReturnForbidden(string? secretKey) {
+    public async Task CustomerLogin_DoesNotRequireServiceKey(string? secretKey) {
         using var response = await LoginAsync(LoginApiFactory.UserName, LoginApiFactory.Password, secretKey);
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 }

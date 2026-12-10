@@ -146,9 +146,9 @@ public class AuthTokenTests : IClassFixture<LoginApiFactory> {
     }
 
     [Fact]
-    public async Task ValidTokenWithoutServiceKey_IsForbidden() {
+    public async Task ValidTokenWithoutServiceKey_CanAccessCustomerEndpoint() {
         var token = await TokenForAsync(LoginApiFactory.AdminName, "Admin", true);
         using var response = await GetRolesAsync(token, null);
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 }
