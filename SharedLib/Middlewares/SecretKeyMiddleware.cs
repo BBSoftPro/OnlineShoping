@@ -17,6 +17,15 @@ namespace BasisBank.SharedLib.Middlewares {
                 return;
             }
 
+            var path = context.Request.Path.Value ?? string.Empty;
+            var requiresServiceKey = context.Request.Path.StartsWithSegments("/api/dev") ||
+                path.EndsWith("/increase-stock", StringComparison.OrdinalIgnoreCase) ||
+                path.EndsWith("/decrease-stock", StringComparison.OrdinalIgnoreCase);
+            if (!requiresServiceKey) {
+                await _next(context);
+                return;
+            }
+
             if (!context.Request.Headers.TryGetValue("X-Secret-Key", out var extractedKey) ||
                 extractedKey != _secretKey) {
 

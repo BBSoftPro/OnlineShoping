@@ -166,15 +166,6 @@ app.UseMiddleware<RequestResponseLoggingMiddleware>(3, "BasisBank.Identity.Api",
 
 app.UseAuthorization();
 app.MapControllers();
-app.Use(async (ctx, next) => {
-    var user = ctx.User;
-    if (user?.Identity?.IsAuthenticated == true) {
-        var claims = user.Claims.Select(c => $"{c.Type}={c.Value}");
-        var authHeader = ctx.Request.Headers["Authorization"].FirstOrDefault() ?? "";
-        Console.WriteLine($"[DEBUG] Path={ctx.Request.Path} Authorization='{authHeader}' Claims: {string.Join("; ", claims)}");
-    }
-    await next();
-});
 if (app.Environment.IsDevelopment()) {
     using (var scope = app.Services.CreateScope()) {
         var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
