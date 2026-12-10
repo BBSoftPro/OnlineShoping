@@ -201,6 +201,7 @@ namespace BasisBank.Identity.Api.Services {
                     t.Id == signInReq.VerificationId.Value &&
                     t.SourceTokenId == jti &&
                     t.UserId == userId &&
+                    t.Type == SendOtpType.Login.ToString() &&
                     t.IsVerified == true &&
                     t.ExpiresAt > DateTime.UtcNow
                 );
