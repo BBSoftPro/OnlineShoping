@@ -159,7 +159,9 @@ if (app.Environment.IsDevelopment()) {
 
 app.UseSecretKeyMiddleware();
 app.UseMiddleware<ExceptionMiddleware>();
-app.UseHttpsRedirection();
+if (!app.Environment.IsDevelopment()) {
+    app.UseHttpsRedirection();
+}
 
 app.UseAuthentication();
 app.UseMiddleware<RequestResponseLoggingMiddleware>(3, "BasisBank.Identity.Api", "Identity");

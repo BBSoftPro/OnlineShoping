@@ -159,7 +159,9 @@ var app = builder.Build();
 
 app.UseSecretKeyMiddleware();
 app.UseMiddleware<ExceptionMiddleware>();
-app.UseHttpsRedirection();
+if (!app.Environment.IsDevelopment()) {
+    app.UseHttpsRedirection();
+}
 
 app.UseAuthentication();
 
