@@ -100,6 +100,8 @@ StyleCopReport.xml
 *.svclog
 *.scc
 **/Migrations/*
+!Ordering/Migrations/20261210133000_AddPersistentCart.cs
+!Ordering/Migrations/OrdersDbContextModelSnapshot.cs
 
 # Chutzpah Test files
 _Chutzpah*

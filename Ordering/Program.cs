@@ -87,6 +87,7 @@ builder.Services.AddAuthorization(options => {
 });
 
 builder.Services.AddScoped<IOrdersService, OrdersService>();
+builder.Services.AddScoped<ICartService, CartService>();
 builder.Services.AddSingleton<InventoryTokenService>();
 
 builder.Services.AddControllers(options => {
@@ -156,6 +157,12 @@ builder.Services.AddHttpClient("ProductService", (serviceProvider, client) => {
     client.DefaultRequestHeaders.Add("X-Secret-Key", secretKey);
 });
 var app = builder.Build();
+
+// Apply pending database migrations when the Ordering API starts.
+using (var scope = app.Services.CreateScope()) {
+    var db = scope.ServiceProvider.GetRequiredService<OrdersDbContext>();
+    db.Database.Migrate();
+}
 
 app.UseSecretKeyMiddleware();
 app.UseMiddleware<ExceptionMiddleware>();
